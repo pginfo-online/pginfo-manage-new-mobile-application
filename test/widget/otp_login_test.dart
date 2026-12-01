@@ -11,7 +11,7 @@ import 'package:mobile/core/network/api_client.dart';
 import 'package:mobile/features/authentication/presentation/login_screen.dart';
 
 const _mobile = '9876543210';
-const _phoneHint = MethodChannel('com.pginfo.manage/phone_number_hint');
+const _phoneHint = MethodChannel('com.pginfo.onlinee/phone_number_hint');
 const _storage = FlutterSecureStorage();
 
 class _AuthAdapter implements HttpClientAdapter {

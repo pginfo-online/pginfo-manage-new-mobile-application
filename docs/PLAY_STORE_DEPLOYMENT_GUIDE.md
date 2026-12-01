@@ -1,6 +1,6 @@
 # Google Play Store Deployment & Publishing Guide for PG info
 
-This guide details the release specifications, generated assets, and step-by-step instructions to publish **PG info** (`com.pginfo.manage`) on the Google Play Console.
+This guide details the release specifications, generated assets, and step-by-step instructions to publish **PG info** (`com.pginfo.onlinee`) on the Google Play Console.
 
 ---
 
@@ -9,7 +9,7 @@ This guide details the release specifications, generated assets, and step-by-ste
 | Property | Value |
 | :--- | :--- |
 | **App Name** | `PG info` |
-| **Package Name / Application ID** | `com.pginfo.manage` |
+| **Package Name / Application ID** | `com.pginfo.onlinee` |
 | **Version** | `1.0.0` (Version Code `1`) |
 | **Production AAB Location** | `mobile/release/PGinfo_v1.0.0_release.aab` (and `mobile/build/app/outputs/bundle/release/app-release.aab`) |
 | **Backend API Base URL** | `https://pginfo.space/api/v1` |

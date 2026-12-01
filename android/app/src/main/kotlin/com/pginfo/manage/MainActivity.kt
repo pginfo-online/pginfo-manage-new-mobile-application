@@ -1,4 +1,4 @@
-package com.pginfo.manage
+package com.pginfo.onlinee
 
 import android.app.Activity
 import androidx.activity.result.IntentSenderRequest
@@ -33,7 +33,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         phoneNumberChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "com.pginfo.manage/phone_number_hint",
+            "com.pginfo.onlinee/phone_number_hint",
         ).also { channel ->
             channel.setMethodCallHandler { call, result ->
                 if (call.method == "requestPhoneNumber") {

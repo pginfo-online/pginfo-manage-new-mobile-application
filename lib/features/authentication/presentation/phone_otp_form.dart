@@ -27,7 +27,7 @@ class PhoneOtpForm extends ConsumerStatefulWidget {
 
 class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   static const _phoneHint = MethodChannel(
-    'com.pginfo.manage/phone_number_hint',
+    'com.pginfo.onlinee/phone_number_hint',
   );
 
   final _form = GlobalKey<FormState>();
