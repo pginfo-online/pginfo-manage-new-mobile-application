@@ -48,6 +48,7 @@ dependencies:
   path_provider: ^2.1.5
   sentry: 9.9.0
   pdf: ^3.13.1
+  printing: ^5.15.1
 dev_dependencies:
   integration_test:
     sdk: flutter
@@ -77,7 +78,7 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
-    - ui/ref.png
+    - ui/pginfo-logo.png
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg
 

@@ -19,7 +19,7 @@ class PeopleScreen extends ConsumerStatefulWidget {
 
 class _PeopleState extends ConsumerState<PeopleScreen>
     with SingleTickerProviderStateMixin {
-  late final tabs = TabController(length: 3, vsync: this, initialIndex: 1);
+  late final tabs = TabController(length: 3, vsync: this);
   @override
   void dispose() {
     tabs.dispose();
@@ -33,15 +33,15 @@ class _PeopleState extends ConsumerState<PeopleScreen>
       bottom: TabBar(
         controller: tabs,
         tabs: const [
-          Tab(text: 'Leads'),
           Tab(text: 'Tenants'),
-          Tab(text: 'Team'),
+          Tab(text: 'Teams'),
+          Tab(text: 'Leads'),
         ],
       ),
     ),
     body: TabBarView(
       controller: tabs,
-      children: const [_LeadsTab(), _TenantsTab(), _TeamTab()],
+      children: const [_TenantsTab(), _TeamTab(), _LeadsTab()],
     ),
   );
 }
@@ -103,6 +103,7 @@ class _TenantsState extends ConsumerState<_TenantsTab> {
       });
       ref.invalidate(pagedListProvider);
       ref.invalidate(roomsProvider);
+      ref.invalidate(roomProvider);
       ref.invalidate(dashboardProvider);
     } catch (error) {
       if (mounted) showError(context, error);
@@ -195,6 +196,12 @@ class _TenantsState extends ConsumerState<_TenantsTab> {
                   },
                 ),
               ),
+              if (!selecting)
+                IconButton.filled(
+                  tooltip: 'Add tenant',
+                  onPressed: () => context.push('/tenants/new'),
+                  icon: const Icon(Icons.add),
+                ),
               PopupMenuButton<String>(
                 tooltip: 'Filter tenants',
                 icon: Icon(
@@ -322,81 +329,81 @@ class _TenantCard extends StatelessWidget {
   const _TenantCard(this.person, {super.key});
   final Resident person;
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.all(8),
-        child: Text(
-          [
-            person.property?.name,
-            if (person.room != null) 'Room ${person.room!.roomNumber}',
-            if (person.bed != null) 'Bed ${person.bed!.bedNumber}',
-          ].nonNulls.join(' · '),
-        ),
-      ),
-      TenantQuickActions(
-        person: person,
-        child: PgCard(
-          onTap: () => context.push('/tenants/${person.id}'),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  const CircleAvatar(child: Icon(Icons.person)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${person.firstName} ${person.lastName ?? ''}',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Text('Rent: ${rupees(person.monthlyRent)}'),
-                      ],
-                    ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final name = '${person.firstName} ${person.lastName ?? ''}'.trim();
+    final location = [
+      person.property?.name,
+      if (person.room != null) 'Room ${person.room!.roomNumber}',
+      if (person.bed != null) 'Bed ${person.bed!.bedNumber}',
+    ].nonNulls.join(' · ');
+    return TenantQuickActions(
+      person: person,
+      child: PgCard(
+        onTap: () => context.push('/tenants/${person.id}'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(child: Text(name.characters.firstOrNull ?? '?')),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name, style: theme.textTheme.titleMedium),
+                      if (location.isNotEmpty)
+                        Text(location, style: theme.textTheme.bodySmall),
+                    ],
                   ),
-                  IconButton(
-                    tooltip: 'Call',
-                    onPressed: () =>
-                        launchUrl(Uri(scheme: 'tel', path: person.mobile)),
-                    icon: const Icon(Icons.call_outlined),
-                  ),
-                  IconButton(
-                    tooltip: 'WhatsApp',
-                    onPressed: () =>
-                        context.push('/action/message?residentId=${person.id}'),
-                    icon: const Icon(Icons.chat_outlined),
-                  ),
-                ],
-              ),
-              const Divider(),
-              Row(
-                children: [
-                  Text('Dues: ${rupees(person.dues)}'),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: () =>
-                        context.push('/action/due?residentId=${person.id}'),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Due'),
-                  ),
-                ],
-              ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  person.autopayActive
-                      ? '● Autopay active'
-                      : '○ Autopay inactive',
                 ),
-              ),
-            ],
-          ),
+                IconButton(
+                  tooltip: 'Call',
+                  icon: const Icon(Icons.call_outlined),
+                  onPressed: () =>
+                      launchUrl(Uri(scheme: 'tel', path: person.mobile)),
+                ),
+                IconButton(
+                  tooltip: 'WhatsApp',
+                  icon: const Icon(Icons.chat_outlined),
+                  onPressed: () =>
+                      context.push('/action/message?residentId=${person.id}'),
+                ),
+              ],
+            ),
+            const Divider(),
+            Wrap(
+              spacing: 16,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('Rent ${rupees(person.monthlyRent)}'),
+                Text(
+                  'Due ${rupees(person.dues)}',
+                  style: TextStyle(
+                    color: person.dues > 0
+                        ? theme.colorScheme.error
+                        : theme.colorScheme.onSurface,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () =>
+                      context.push('/action/due?residentId=${person.id}'),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Due'),
+                ),
+              ],
+            ),
+            Text(
+              person.autopayActive ? 'Autopay active' : 'Autopay inactive',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
         ),
       ),
-    ],
-  );
+    );
+  }
 }
 
 class _LeadsTab extends ConsumerStatefulWidget {
@@ -492,11 +499,8 @@ class _LeadsState extends ConsumerState<_LeadsTab> {
               retry: () => ref.invalidate(pagedListProvider(query)),
               data: (items) => Column(
                 children: [
-                  MetricCard(
-                    label: 'Leads loaded',
-                    value: '${items.length}',
-                    icon: Icons.person_search,
-                  ),
+                  if (items.isEmpty)
+                    const ListTile(title: Text('No leads found')),
                   for (final lead in items)
                     PgCard(
                       child: ListTile(
@@ -590,7 +594,19 @@ class _TeamState extends ConsumerState<_TeamTab> {
             retry: () => ref.invalidate(membersProvider(orgId)),
             data: (members) => Column(
               children: [
-                for (final member in members)
+                for (final member in members.where((member) {
+                  final user = member['user'] as Map?;
+                  return [
+                        user?['firstName'],
+                        user?['lastName'],
+                        user?['email'],
+                        member['role'],
+                      ]
+                      .whereType<String>()
+                      .join(' ')
+                      .toLowerCase()
+                      .contains(search.trim().toLowerCase());
+                }))
                   PgCard(
                     child: ListTile(
                       title: Text(

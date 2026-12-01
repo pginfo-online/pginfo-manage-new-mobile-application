@@ -2,7 +2,7 @@ import 'dart:async';
 
 import '../../money/money_data.dart';
 import 'tenant_skeleton.dart';
-import 'tenant_actions.dart' show allocationRoomsProvider;
+import 'tenant_actions.dart' show AllocationPages, allocationRoomsProvider;
 
 import 'package:uuid/uuid.dart';
 
@@ -95,6 +95,46 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
     propertyId = ref.read(selectedPropertyProvider);
     roomId = widget.initialRoomId;
     bedId = widget.initialBedId;
+    if (roomId != null) unawaited(loadInitialRoom(roomId!));
+  }
+
+  bool resolvingRoom = false;
+  Future<void> loadInitialRoom(String id) async {
+    resolvingRoom = true;
+    try {
+      final room = await ref.read(roomProvider(id).future);
+      if (!mounted || roomId != id) return;
+      final bed = room.beds.where((item) => item.id == bedId).firstOrNull;
+      setState(() {
+        propertyId = room.property?.id ?? propertyId;
+        if (!room.canAssignTenant ||
+            (bedId != null && (bed == null || !room.canAssignBed(bed)))) {
+          roomId = null;
+          bedId = null;
+        } else {
+          allocationLabel =
+              'Room ${room.roomNumber}${bed == null ? '' : ' · Bed ${bed.bedNumber}'}';
+          if (rent.text.isEmpty) {
+            rent.text = (room.rentAmount / 100).toStringAsFixed(2);
+          }
+        }
+      });
+      if (roomId == null) {
+        showError(
+          context,
+          'This allocation is unavailable. Select another room.',
+        );
+      }
+    } catch (error) {
+      if (!mounted || roomId != id) return;
+      setState(() {
+        roomId = null;
+        bedId = null;
+      });
+      showError(context, error);
+    } finally {
+      if (mounted) setState(() => resolvingRoom = false);
+    }
   }
 
   @override
@@ -138,6 +178,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
       return;
     }
     var search = '';
+    var page = 1;
     Timer? debounce;
     await showModalBottomSheet<void>(
       context: context,
@@ -155,13 +196,16 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
                   child: TextField(
                     decoration: const InputDecoration(
                       prefixIcon: Icon(Icons.search),
-                      hintText: 'Search rooms',
+                      hintText: 'Search by room number',
                     ),
                     onChanged: (value) {
                       debounce?.cancel();
                       debounce = Timer(const Duration(milliseconds: 300), () {
                         if (sheetContext.mounted) {
-                          setSheet(() => search = value.trim());
+                          setSheet(() {
+                            search = value.trim();
+                            page = 1;
+                          });
                         }
                       });
                     },
@@ -171,33 +215,36 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
                   child: Consumer(
                     builder: (context, sheetRef, _) => PgAsync(
                       value: sheetRef.watch(
-                        allocationRoomsProvider((property, search)),
+                        allocationRoomsProvider((property, search, page)),
                       ),
                       placeholder: const TenantSkeleton(
                         TenantPlaceholder.fields,
                       ),
                       retry: () => sheetRef.invalidate(
-                        allocationRoomsProvider((property, search)),
+                        allocationRoomsProvider((property, search, page)),
                       ),
                       data: (rooms) {
-                        if (rooms.isEmpty) {
-                          return const Center(
-                            child: Text('No rooms match your search.'),
-                          );
-                        }
                         return ListView(
                           children: [
+                            AllocationPages(
+                              page: page,
+                              count: rooms.length,
+                              onPage: (value) => setSheet(() => page = value),
+                            ),
+                            if (rooms.isEmpty)
+                              const Center(
+                                child: Text('No rooms match your search.'),
+                              ),
                             for (final room in rooms)
                               ExpansionTile(
                                 title: Text('Room ${room.roomNumber}'),
                                 subtitle: Text(
-                                  '${room.beds.where((bed) => bed.status == 'AVAILABLE' && !bed.isDisabledForRent && !room.isDisabledForRent).length} available beds',
+                                  '${room.beds.where(room.canAssignBed).length} available beds',
                                 ),
                                 children: [
                                   for (final bed in room.beds)
                                     _bedTile(sheetContext, room, bed),
-                                  if (room.beds.isEmpty &&
-                                      !room.isDisabledForRent)
+                                  if (room.beds.isEmpty && room.acceptsRent)
                                     ListTile(
                                       title: const Text(
                                         'Select room without a bed',
@@ -230,19 +277,16 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
   }
 
   Widget _bedTile(BuildContext sheetContext, Room room, Bed bed) {
-    final vacant =
-        bed.status == 'AVAILABLE' &&
-        !bed.isDisabledForRent &&
-        !room.isDisabledForRent;
+    final vacant = room.canAssignBed(bed);
     final occupied = bed.status == 'OCCUPIED';
     return ListTile(
       enabled: vacant,
       leading: Icon(
         Icons.bed_outlined,
         color: vacant
-            ? PgTheme.occupiedBedFg(context)
-            : occupied
             ? PgTheme.availableBedFg(context)
+            : occupied
+            ? PgTheme.occupiedBedFg(context)
             : Theme.of(context).colorScheme.onSurfaceVariant,
       ),
       title: Text('Bed ${bed.bedNumber}'),
@@ -259,6 +303,9 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
               setState(() {
                 roomId = room.id;
                 bedId = bed.id;
+                if (rent.text.isEmpty) {
+                  rent.text = (room.rentAmount / 100).toStringAsFixed(2);
+                }
                 allocationLabel =
                     'Room ${room.roomNumber} · Bed ${bed.bedNumber}';
               });
@@ -415,7 +462,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
   }
 
   Future<void> save() async {
-    if (busy) return;
+    if (busy || resolvingRoom) return;
     final property = propertyId;
     if (property == null ||
         ref.read(propertiesProvider).value?.any((p) => p.id == property) !=
@@ -501,7 +548,12 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
       );
       DateTime? lockEnd;
       if (lock > 0) {
-        lockEnd = DateTime(moveIn.year, moveIn.month + lock, moveIn.day);
+        final lastDay = DateTime(moveIn.year, moveIn.month + lock + 1, 0).day;
+        lockEnd = DateTime(
+          moveIn.year,
+          moveIn.month + lock,
+          moveIn.day.clamp(1, lastDay),
+        );
       }
       await repository.createResident({
         'propertyId': property,
@@ -539,6 +591,8 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
         'notes': remarks.text.trim(),
         'openingBalances': balances,
       });
+      if (!mounted) return;
+      ref.invalidate(roomProvider);
       ref.invalidate(residentsProvider);
       ref.invalidate(roomsProvider);
       refreshMoney(ref);
@@ -563,6 +617,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
           child: ColoredBox(
             color: Theme.of(context).colorScheme.surface,
             child: TabBar(
+              dividerHeight: 0,
               controller: tabs,
               onTap: showSection,
               tabs: const [
@@ -692,6 +747,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
                                   trailing: const Icon(
                                     Icons.keyboard_arrow_down,
                                   ),
+                                  enabled: propertyId != null,
                                   onTap: selectRoom,
                                 ),
                               ],

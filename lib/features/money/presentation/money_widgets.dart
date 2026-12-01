@@ -409,6 +409,8 @@ class _MoneyFilterState extends State<MoneyFilterScreen> {
           section('Payment mode', widget.expense ? 'paymentMode' : 'mode', {
             '': 'All',
             for (final mode in paymentModes) mode: mode.replaceAll('_', ' '),
+            if (!widget.expense) 'CASHFREE': 'Cashfree',
+            if (!widget.expense) 'RAZORPAY': 'Legacy online',
           }),
           for (final key in ['startDate', 'endDate'])
             ListTile(

@@ -250,10 +250,16 @@ class _RoomCard extends StatelessWidget {
             children: [
               Text('$occupied occupied'),
               const SizedBox(width: 16),
-              Text('${room.beds.length - occupied} vacant'),
+              Text(
+                room.isDisabledForRent
+                    ? 'Rent disabled'
+                    : '${room.beds.where(room.canAssignBed).length} vacant',
+              ),
               const Spacer(),
               TextButton.icon(
-                onPressed: () => context.push('/tenants/new'),
+                onPressed: room.canAssignTenant
+                    ? () => context.push('/tenants/new?roomId=${room.id}')
+                    : null,
                 icon: const Icon(Icons.person_add_alt_1, size: 18),
                 label: const Text('Add tenant'),
               ),
@@ -291,6 +297,7 @@ class _PropertySelectState extends ConsumerState<PropertySelectScreen> {
     try {
       await ref.read(selectedPropertyProvider.notifier).select(id);
       if (!mounted) return;
+      ref.read(roomFilterProvider.notifier).clear();
       ref.read(roomSearchProvider.notifier).set('');
       ref.read(roomFloorProvider.notifier).set(null);
       close();
@@ -359,6 +366,12 @@ class _PropertySelectState extends ConsumerState<PropertySelectScreen> {
                             : 'No properties match your search.',
                       ),
                     );
+                  }
+                  final activeIndex = visible.indexWhere(
+                    (item) => item.id == selected,
+                  );
+                  if (activeIndex > 0) {
+                    visible.insert(0, visible.removeAt(activeIndex));
                   }
                   return ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 92),
@@ -798,29 +811,52 @@ class RoomDetailScreen extends ConsumerWidget {
         body: TabBarView(
           children: [
             Consumer(
-              builder: (context, ref, _) => PgAsync(
-                value: ref.watch(residentsProvider),
-                data: (people) {
-                  final tenants = people.where((p) => p.roomId == id).toList();
-                  return ListView(
-                    children: [
-                      for (final person in tenants)
-                        ListTile(
-                          leading: const CircleAvatar(
-                            child: Icon(Icons.person),
+              builder: (context, ref, _) {
+                final provider = pagedListProvider(
+                  PagedQuery(
+                    path: '/residents',
+                    filterName: 'roomId',
+                    filterValue: id,
+                  ),
+                );
+                return PgAsync(
+                  value: ref.watch(provider),
+                  retry: () => ref.invalidate(provider),
+                  data: (items) {
+                    final tenants = items.map(Resident.fromJson);
+                    return ListView(
+                      children: [
+                        for (final person in tenants)
+                          ListTile(
+                            leading: const CircleAvatar(
+                              child: Icon(Icons.person),
+                            ),
+                            title: Text(
+                              '${person.firstName} ${person.lastName ?? ''}',
+                            ),
+                            subtitle: Text(rupees(person.monthlyRent)),
+                            onTap: () => context.push('/tenants/${person.id}'),
                           ),
-                          title: Text(
-                            '${person.firstName} ${person.lastName ?? ''}',
+                        if (tenants.isEmpty)
+                          const ListTile(
+                            title: Text('No tenants in this room'),
                           ),
-                          subtitle: Text(rupees(person.monthlyRent)),
-                          onTap: () => context.push('/tenants/${person.id}'),
-                        ),
-                      if (tenants.isEmpty)
-                        const ListTile(title: Text('No tenants in this room')),
-                    ],
-                  );
-                },
-              ),
+                        if (ref.read(provider.notifier).hasMore)
+                          TextButton(
+                            onPressed: () async {
+                              try {
+                                await ref.read(provider.notifier).loadMore();
+                              } catch (error) {
+                                if (context.mounted) showError(context, error);
+                              }
+                            },
+                            child: const Text('Load more tenants'),
+                          ),
+                      ],
+                    );
+                  },
+                );
+              },
             ),
             ListView(
               padding: const EdgeInsets.all(16),
@@ -847,7 +883,9 @@ class RoomDetailScreen extends ConsumerWidget {
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => context.push('/tenants/new'),
+          onPressed: room.canAssignTenant
+              ? () => context.push('/tenants/new?roomId=${room.id}')
+              : null,
           icon: const Icon(Icons.person_add),
           label: const Text('Add tenant'),
         ),

@@ -57,6 +57,15 @@ class MoneyFakeApi extends ApiClient {
   }) async {
     calls++;
     if (pending != null) return pending!.future;
+    if (path.contains('/reminders/rent/batches/')) {
+      return {
+        'state': 'completed',
+        'result': {
+          'whatsapp': {'accepted': 1, 'failed': 0, 'skipped': 0},
+          'failedResidentIds': <String>[],
+        },
+      };
+    }
     if (path.endsWith('/summary')) {
       return {
         'allDues': 1200000,
@@ -193,7 +202,7 @@ void main() {
       await render(tester, const MoneyScreen());
       await tester.runAsync(
         () => precacheImage(
-          const ResizeImage(AssetImage('ui/ref.png'), width: 114),
+          const ResizeImage(AssetImage('ui/pginfo-logo.png'), width: 114),
           tester.element(find.byType(MoneyScreen)),
         ),
       );
@@ -201,7 +210,7 @@ void main() {
       for (final label in [
         'Due Packages',
         'Dues',
-        'Collection',
+        'Collections',
         'Expense',
         'Report',
         'Bank',
@@ -297,7 +306,8 @@ void main() {
         body: MoneyActionSheet(residentId: 'tenant-1', action: 'Remind to Pay'),
       ),
     );
-    expect(find.text('WhatsApp'), findsOneWidget);
+    expect(find.text('Open WhatsApp'), findsOneWidget);
+    expect(find.text('Send balance reminder'), findsOneWidget);
     expect(find.text('Create Payment Link'), findsOneWidget);
     expect(find.text('Madhav Sharma'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -332,10 +342,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Checkbox));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Send Reminders (1)'));
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Send via WhatsApp (1)'),
+    );
     await tester.pumpAndSettle();
     expect(api.posts.single.body['residentIds'], ['tenant-1']);
-    expect(api.posts.single.path, '/announcements/reminders/rent');
+    expect(api.posts.single.path, '/announcements/reminders/rent/batches');
+    expect(api.posts.single.body['channel'], 'WHATSAPP');
+    expect(find.text('1 accepted · 0 failed · 0 skipped'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

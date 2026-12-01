@@ -125,10 +125,17 @@ class _TenantFormState extends ConsumerState<TenantFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final rooms = ref.watch(roomsProvider).asData?.value ?? [];
+    final rooms =
+        ref
+            .watch(roomsProvider)
+            .asData
+            ?.value
+            .where((r) => r.canAssignTenant)
+            .toList() ??
+        <Room>[];
     final selectedRoom = rooms.where((r) => r.id == roomId).firstOrNull;
     final beds =
-        selectedRoom?.beds.where((b) => b.status == 'AVAILABLE').toList() ?? [];
+        selectedRoom?.beds.where(selectedRoom.canAssignBed).toList() ?? [];
     return Scaffold(
       appBar: const PgHeader(title: 'Add tenant'),
       body: Form(
@@ -337,18 +344,24 @@ class TenantDetailScreen extends ConsumerWidget {
       initialIndex: initialTab,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(
-            '${person.firstName} ${person.lastName ?? ''} · ${tenantRoom(person)}',
-          ),
-          toolbarHeight: 72,
-          flexibleSpace: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.only(left: 56, top: 53),
-              child: Text(
-                person.property?.name ?? '',
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${person.firstName} ${person.lastName ?? ''}'.trim(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                [
+                  if (person.property != null) person.property!.name,
+                  tenantRoom(person),
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-            ),
+            ],
           ),
           bottom: const TabBar(
             isScrollable: true,
@@ -373,7 +386,9 @@ class TenantDetailScreen extends ConsumerWidget {
                       children: [
                         CircleAvatar(
                           radius: 28,
-                          child: Text(person.firstName[0]),
+                          child: Text(
+                            person.firstName.characters.firstOrNull ?? '?',
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Text(
@@ -560,6 +575,7 @@ class _JoiningForm extends StatelessWidget {
     'Personal details': {
       'Name': '${person.firstName} ${person.lastName ?? ''}'.trim(),
       'Mobile': person.mobile,
+      if (person.whatsappNumber != null) 'WhatsApp': person.whatsappNumber!,
       'Email': person.email ?? '—',
       'Address': person.permanentAddress ?? '—',
       'Profession': person.profession ?? '—',
@@ -573,6 +589,9 @@ class _JoiningForm extends StatelessWidget {
       'Joining date': shortDate(person.joiningDate),
       'Expected move-out': shortDate(person.expectedVacatingDate),
       'Monthly rent': rupees(person.monthlyRent),
+      'Billing interval': person.rentalFrequencyMonths == 1
+          ? 'Monthly'
+          : 'Every ${person.rentalFrequencyMonths} months',
       'Security deposit': rupees(person.securityDeposit),
       'Rent due day': '${person.rentDueDay ?? "Property default"}',
       'Remarks': person.notes ?? '—',
@@ -596,7 +615,12 @@ class _JoiningForm extends StatelessWidget {
             for (final section in sections.entries) ...[
               _SectionTitle(section.key),
               for (final row in section.value.entries)
-                ListTile(title: Text(row.key), subtitle: Text(row.value)),
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(row.key),
+                  subtitle: SelectableText(row.value),
+                ),
             ],
           ],
         ),
@@ -605,14 +629,14 @@ class _JoiningForm extends StatelessWidget {
         onPressed: () async {
           try {
             final document = pw.Document();
-            for (final section in sections.entries) {
-              document.addPage(
-                pw.MultiPage(
-                  header: (_) => pw.Header(
-                    level: 0,
-                    text: person.property?.name ?? 'Tenant joining form',
-                  ),
-                  build: (_) => [
+            document.addPage(
+              pw.MultiPage(
+                header: (_) => pw.Header(
+                  level: 0,
+                  text: person.property?.name ?? 'Tenant joining form',
+                ),
+                build: (_) => [
+                  for (final section in sections.entries) ...[
                     pw.Header(level: 1, text: section.key),
                     for (final row in section.value.entries)
                       pw.Paragraph(
@@ -620,16 +644,21 @@ class _JoiningForm extends StatelessWidget {
                             '${row.key}: ${row.value.replaceAll('₹', 'INR ')}',
                       ),
                   ],
-                ),
-              );
-            }
+                ],
+              ),
+            );
             final directory = await getTemporaryDirectory();
             final file = File(
               '${directory.path}${Platform.pathSeparator}joining-form-${person.id}.pdf',
             );
             await file.writeAsBytes(await document.save(), flush: true);
+            if (!context.mounted) return;
+            final box = context.findRenderObject() as RenderBox?;
             await SharePlus.instance.share(
               ShareParams(
+                sharePositionOrigin: box == null
+                    ? null
+                    : box.localToGlobal(Offset.zero) & box.size,
                 files: [XFile(file.path, mimeType: 'application/pdf')],
                 subject: 'Tenant joining form',
               ),
@@ -856,13 +885,43 @@ class _AutopayCardState extends ConsumerState<_AutopayCard> {
     if (result['shortUrl'] case final String url) await share(url);
   }
 
-  Future<void> share(String url) => SharePlus.instance.share(
-    ShareParams(
-      text:
-          'Hi ${widget.person.firstName}, use this link to authorize rent Autopay: $url',
-      subject: 'PgInfo rent Autopay setup',
-    ),
-  );
+  Future<void> cancel(String id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cancel AutoPay mandate?'),
+        actions: [
+          TextButton(
+            onPressed: () => context.pop(false),
+            child: const Text('Go back'),
+          ),
+          FilledButton(
+            onPressed: () => context.pop(true),
+            child: const Text('Cancel mandate'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref
+        .read(operationsViewModelProvider)
+        .create('/rent/mandates/$id/cancel', {});
+    ref.invalidate(_autopayMandates(widget.person.id));
+  }
+
+  Future<void> share(String url) async {
+    final box = context.findRenderObject();
+    await SharePlus.instance.share(
+      ShareParams(
+        text:
+            'Hi ${widget.person.firstName}, use this link to authorize rent AutoPay: $url',
+        subject: 'PGInfo rent AutoPay setup',
+        sharePositionOrigin: box is RenderBox && box.hasSize
+            ? box.localToGlobal(Offset.zero) & box.size
+            : null,
+      ),
+    );
+  }
 
   Future<void> run(Future<void> Function() action) async {
     if (busy) return;
@@ -890,15 +949,6 @@ class _AutopayCardState extends ConsumerState<_AutopayCard> {
         ),
       );
     }
-    if (person.autopayActive) {
-      return const PgCard(
-        child: ListTile(
-          leading: Icon(Icons.autorenew),
-          title: Text('Autopay setup'),
-          subtitle: Text('Active'),
-        ),
-      );
-    }
     return PgCard(
       child: PgAsync(
         value: ref.watch(_autopayMandates(person.id)),
@@ -908,7 +958,12 @@ class _AutopayCardState extends ConsumerState<_AutopayCard> {
           final relevant = items.where(
             (item) => item['propertyId'] == person.propertyId,
           );
-          final active = relevant.any((item) => item['status'] == 'ACTIVE');
+          final running = relevant
+              .where(
+                (item) => const ['ACTIVE', 'PAUSED'].contains(item['status']),
+              )
+              .firstOrNull;
+          final active = running?['status'] == 'ACTIVE';
           final pending = relevant
               .where(
                 (item) => const [
@@ -918,12 +973,15 @@ class _AutopayCardState extends ConsumerState<_AutopayCard> {
                 ].contains(item['status']),
               )
               .firstOrNull;
-          final url = pending?['shortUrl'];
+          final providerReady =
+              pending?['cashfreeSubscriptionId'] == null ||
+              pending?['gatewayStatusAt'] != null;
+          final url = providerReady ? (pending?['shortUrl']) : null;
+          final mandate = running ?? pending;
           final awaiting = pending?['status'] == 'AUTHENTICATED';
           final canRequest = const [
             'ACTIVE',
             'NOTICE_PERIOD',
-            'PENDING_MOVE_IN',
           ].contains(person.status);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -935,6 +993,8 @@ class _AutopayCardState extends ConsumerState<_AutopayCard> {
                 subtitle: Text(
                   active
                       ? 'Active'
+                      : running?['status'] == 'PAUSED'
+                      ? 'Paused'
                       : awaiting
                       ? 'Authorization received'
                       : pending != null
@@ -942,11 +1002,12 @@ class _AutopayCardState extends ConsumerState<_AutopayCard> {
                       : 'Not set up',
                 ),
               ),
-              if (canRequest && !active && !awaiting)
+              if (canRequest &&
+                  (mandate == null || pending != null && !awaiting))
                 Wrap(
                   spacing: 8,
                   children: [
-                    if (pending == null)
+                    if (pending == null || !providerReady)
                       FilledButton(
                         onPressed: busy ? null : () => run(setup),
                         child: const Text('Request setup'),
@@ -972,6 +1033,11 @@ class _AutopayCardState extends ConsumerState<_AutopayCard> {
                       ),
                     ],
                   ],
+                ),
+              if (mandate?['id'] case final String id)
+                TextButton(
+                  onPressed: busy ? null : () => run(() => cancel(id)),
+                  child: const Text('Cancel mandate'),
                 ),
             ],
           );
@@ -1003,9 +1069,15 @@ Future<void> remindTenant(
       final message = switch (result) {
         {'missingMandates': final int missing} when missing > 0 =>
           'Create an Autopay mandate before sending the WhatsApp invite.',
+        _ when email?['accepted'] == 1 && result['whatsappError'] is String =>
+          'Email accepted. WhatsApp: ${result['whatsappError']}',
         {'whatsappError': final String error} => error,
         _ when whatsapp?['accepted'] == 1 => 'WhatsApp accepted the reminder',
         _ when email?['accepted'] == 1 => 'Email accepted the reminder',
+        _ when whatsapp?['skipped'] == 1 && kind == 'rent' =>
+          'WhatsApp reminders are disabled for this tenant.',
+        _ when kind == 'rent' && result['failedCount'] == 0 =>
+          'There is no outstanding rent to remind this tenant about.',
         _ => 'No reminder was accepted',
       };
       ScaffoldMessenger.of(context)
@@ -1148,99 +1220,104 @@ class _PassbookState extends ConsumerState<_Passbook> {
             ),
           ),
           Expanded(
-            child: ListView.builder(
-              key: ValueKey(view),
-              itemCount: rows.isEmpty ? 1 : rows.length,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemBuilder: (context, index) {
-                if (rows.isEmpty) {
-                  return ListTile(
-                    title: Text(
-                      view == _LedgerView.advance
-                          ? rupees(advance)
-                          : 'No entries',
-                    ),
-                    subtitle: view == _LedgerView.advance
-                        ? const Text(
-                            'Confirmed collections minus amounts applied to charges.',
-                          )
-                        : null,
-                  );
-                }
-                final row = rows[index];
-                final payment = row.containsKey('collectionDate');
-                final rent = row['type'] == 'RENT';
-                final date = DateTime.tryParse('${row['dueDate']}');
-                final title = payment
-                    ? 'Payment · ${row['mode']}'
-                    : rent && date != null
-                    ? '${MaterialLocalizations.of(context).formatMonthYear(date)} rent'
-                    : (row['description'] as String?)?.trim().isNotEmpty == true
-                    ? row['description'] as String
-                    : '${row['type']}'.replaceAll('_', ' ');
-                final displayAmount = switch (view) {
-                  _LedgerView.dues => remaining(row),
-                  _LedgerView.discount => amount(row, 'discountAmount'),
-                  _LedgerView.deposit => amount(row, 'paidAmount'),
-                  _ => amount(row, 'amount'),
-                };
-                return PgCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(title),
-                        subtitle: Text(
-                          payment
-                              ? shortDate(row['collectionDate'])
-                              : '${row['status']} · Due ${shortDate(row['dueDate'])}${row['addedBy'] == null ? '' : '\nAdded by ${row['addedBy']}'}',
-                        ),
-                        trailing: Text(rupees(displayAmount)),
-                        onTap: payment
-                            ? () => context.push(
-                                '/action/receipt?id=${row['id']}',
-                              )
-                            : null,
+            child: RefreshIndicator(
+              onRefresh: () => ref.refresh(tenantLedgerProvider(id).future),
+              child: ListView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                key: ValueKey(view),
+                itemCount: rows.isEmpty ? 1 : rows.length,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemBuilder: (context, index) {
+                  if (rows.isEmpty) {
+                    return ListTile(
+                      title: Text(
+                        view == _LedgerView.advance
+                            ? rupees(advance)
+                            : 'No entries',
                       ),
-                      if (payment)
-                        TextButton.icon(
-                          onPressed: () =>
-                              context.push('/action/receipt?id=${row['id']}'),
-                          icon: const Icon(Icons.receipt_long),
-                          label: const Text('View or share receipt'),
+                      subtitle: view == _LedgerView.advance
+                          ? const Text(
+                              'Confirmed collections minus amounts applied to charges.',
+                            )
+                          : null,
+                    );
+                  }
+                  final row = rows[index];
+                  final payment = row.containsKey('collectionDate');
+                  final rent = row['type'] == 'RENT';
+                  final date = DateTime.tryParse('${row['dueDate']}');
+                  final title = payment
+                      ? 'Payment · ${row['mode']}'
+                      : rent && date != null
+                      ? '${MaterialLocalizations.of(context).formatMonthYear(date)} rent'
+                      : (row['description'] as String?)?.trim().isNotEmpty ==
+                            true
+                      ? row['description'] as String
+                      : '${row['type']}'.replaceAll('_', ' ');
+                  final displayAmount = switch (view) {
+                    _LedgerView.dues => remaining(row),
+                    _LedgerView.discount => amount(row, 'discountAmount'),
+                    _LedgerView.deposit => amount(row, 'paidAmount'),
+                    _ => amount(row, 'amount'),
+                  };
+                  return PgCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(title),
+                          subtitle: Text(
+                            payment
+                                ? shortDate(row['collectionDate'])
+                                : '${row['status']} · Due ${shortDate(row['dueDate'])}${row['addedBy'] == null ? '' : '\nAdded by ${row['addedBy']}'}',
+                          ),
+                          trailing: Text(rupees(displayAmount)),
+                          onTap: payment
+                              ? () => context.push(
+                                  '/action/receipt?id=${row['id']}',
+                                )
+                              : null,
                         ),
-                      if (view == _LedgerView.dues)
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          children: [
-                            TextButton(
-                              onPressed: () => context.push(
-                                recordPath(
-                                  bill: '${row['id']}',
-                                  amount: remaining(row),
+                        if (payment)
+                          TextButton.icon(
+                            onPressed: () =>
+                                context.push('/action/receipt?id=${row['id']}'),
+                            icon: const Icon(Icons.receipt_long),
+                            label: const Text('View or share receipt'),
+                          ),
+                        if (view == _LedgerView.dues)
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              TextButton(
+                                onPressed: () => context.push(
+                                  recordPath(
+                                    bill: '${row['id']}',
+                                    amount: remaining(row),
+                                  ),
                                 ),
+                                child: const Text('Record Now'),
                               ),
-                              child: const Text('Record Now'),
-                            ),
-                            OutlinedButton(
-                              onPressed: reminding
-                                  ? null
-                                  : () async {
-                                      setState(() => reminding = true);
-                                      await remindTenant(context, ref, id);
-                                      if (mounted) {
-                                        setState(() => reminding = false);
-                                      }
-                                    },
-                              child: const Text('Remind to Pay'),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                );
-              },
+                              OutlinedButton(
+                                onPressed: reminding
+                                    ? null
+                                    : () async {
+                                        setState(() => reminding = true);
+                                        await remindTenant(context, ref, id);
+                                        if (mounted) {
+                                          setState(() => reminding = false);
+                                        }
+                                      },
+                                child: const Text('Remind to Pay'),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
           Material(

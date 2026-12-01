@@ -114,14 +114,16 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
     if (loaded) return;
     loaded = true;
     nameController.text = room.roomNumber;
-    rentController.text = (room.rentAmount / 100).toStringAsFixed(0);
+    rentController.text = (room.rentAmount / 100).toStringAsFixed(2);
     if (room.dailyStayMinPaise != null) {
-      minDailyController.text =
-          (room.dailyStayMinPaise! / 100).toStringAsFixed(0);
+      minDailyController.text = (room.dailyStayMinPaise! / 100).toStringAsFixed(
+        2,
+      );
     }
     if (room.dailyStayMaxPaise != null) {
-      maxDailyController.text =
-          (room.dailyStayMaxPaise! / 100).toStringAsFixed(0);
+      maxDailyController.text = (room.dailyStayMaxPaise! / 100).toStringAsFixed(
+        2,
+      );
     }
     if (room.areaSqft != null) {
       areaController.text = room.areaSqft.toString();
@@ -149,18 +151,22 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
   };
 
   String _formatFloor(String f) {
-    if (f == '0' || f.toLowerCase() == 'ground' || f.toLowerCase() == 'ground floor') {
+    if (f == '0' ||
+        f.toLowerCase() == 'ground' ||
+        f.toLowerCase() == 'ground floor') {
       return 'Ground Floor';
     }
     if (f == 'Basement') return 'Basement';
     final n = int.tryParse(f);
     if (n == null) return f;
-    final suffix = switch (n % 10) {
-      1 && != 11 => 'st',
-      2 && != 12 => 'nd',
-      3 && != 13 => 'rd',
-      _ => 'th',
-    };
+    final suffix = n % 100 >= 11 && n % 100 <= 13
+        ? 'th'
+        : switch (n % 10) {
+            1 => 'st',
+            2 => 'nd',
+            3 => 'rd',
+            _ => 'th',
+          };
     return '$n$suffix Floor';
   }
 
@@ -174,12 +180,14 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
   }
 
   Future<void> save() async {
-    if (!form.currentState!.validate()) return;
+    if (busy || !form.currentState!.validate()) return;
     final propertyId = ref.read(selectedPropertyProvider);
     if (propertyId == null && widget.id == null) {
       showError(context, 'Select a property first');
       return;
     }
+    final container = ProviderScope.containerOf(context);
+    final operations = container.read(operationsViewModelProvider);
     setState(() => busy = true);
     try {
       final rentPaise = parseRupees(rentController.text);
@@ -191,6 +199,21 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
           : null;
       final area = int.tryParse(areaController.text.trim());
 
+      if ((minDailyController.text.trim().isNotEmpty &&
+              minDailyPaise == null) ||
+          (maxDailyController.text.trim().isNotEmpty &&
+              maxDailyPaise == null) ||
+          (minDailyPaise != null &&
+              maxDailyPaise != null &&
+              minDailyPaise > maxDailyPaise)) {
+        showError(context, 'Enter a valid daily rent range');
+        return;
+      }
+      if (areaController.text.trim().isNotEmpty &&
+          (area == null || area <= 0)) {
+        showError(context, 'Enter a positive area');
+        return;
+      }
       final body = <String, dynamic>{
         'roomNumber': nameController.text.trim(),
         'unitType': unitType,
@@ -198,30 +221,30 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
         'sharingType': sharingType,
         'rentAmount': rentPaise,
         'amenities': selectedFacilities.toList(),
-        'remarks': remarksController.text.trim().isNotEmpty
-            ? remarksController.text.trim()
-            : null,
+        if (widget.id != null || remarksController.text.trim().isNotEmpty)
+          'remarks': remarksController.text.trim().isNotEmpty
+              ? remarksController.text.trim()
+              : null,
         'isDisabledForRent': !isAvailableForRent,
-        'dailyStayMinPaise': ?minDailyPaise,
-        'dailyStayMaxPaise': ?maxDailyPaise,
-        'areaSqft': ?area,
+        'dailyStayMinPaise': minDailyPaise,
+        'dailyStayMaxPaise': maxDailyPaise,
+        'areaSqft': area,
         if (widget.id == null) 'initialBedCount': _inferBedCount(sharingType),
       };
 
       if (widget.id == null) {
-        final createdRoom = await ref
-            .read(operationsViewModelProvider)
-            .createRoom(propertyId!, body);
-        ref.read(roomsProvider.notifier).addOptimisticRoom(createdRoom);
+        await operations.createRoom(propertyId!, body);
       } else {
-        await ref
-            .read(operationsViewModelProvider)
-            .update('/rooms/${widget.id}', body);
-        ref.invalidate(roomProvider(widget.id!));
-        ref.read(roomsProvider.notifier).refresh();
+        await operations.update('/rooms/${widget.id}', body);
+        container.invalidate(roomProvider(widget.id!));
       }
-
-      ref.invalidate(propertiesProvider);
+      container.invalidate(roomsProvider);
+      if (propertyId != null) {
+        container.invalidate(
+          pagedListProvider(publishedRoomsQuery(propertyId)),
+        );
+      }
+      container.invalidate(propertiesProvider);
       if (mounted) context.pop();
     } catch (error) {
       if (mounted) showError(context, error);
@@ -249,7 +272,9 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final onSurfaceColor = Theme.of(context).colorScheme.onSurface;
     final headerBgColor = PgTheme.subtleHeaderBg(context);
-    final borderColor = isDark ? const Color(0xff363b53) : const Color(0xffd1d5db);
+    final borderColor = isDark
+        ? const Color(0xff363b53)
+        : const Color(0xffd1d5db);
 
     if (existing != null && existing.isLoading && !loaded) {
       return Scaffold(
@@ -377,9 +402,8 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
           children: [
             // Accordion 1: Room Renting Details
             InkWell(
-              onTap: () => setState(
-                () => isDetailsExpanded = !isDetailsExpanded,
-              ),
+              onTap: () =>
+                  setState(() => isDetailsExpanded = !isDetailsExpanded),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
@@ -428,8 +452,11 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
                         labelText: 'Unit Type',
                         floatingLabelBehavior: FloatingLabelBehavior.always,
                       ),
-                      items: unitTypes
-                          .map((u) => DropdownMenuItem(value: u, child: Text(u)))
+                      isExpanded: true,
+                      items: {...unitTypes, unitType}
+                          .map(
+                            (u) => DropdownMenuItem(value: u, child: Text(u)),
+                          )
                           .toList(),
                       onChanged: (v) {
                         if (v != null) setState(() => unitType = v);
@@ -441,13 +468,16 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
               const SizedBox(height: 14),
               // Row 2: Floor Selection
               DropdownButtonFormField<String>(
-                initialValue: floorChoices.contains(floor) ? floor : '0',
+                initialValue: floor,
                 decoration: outlineDeco.copyWith(
                   labelText: 'Floor',
                   floatingLabelBehavior: FloatingLabelBehavior.always,
                 ),
-                icon: const Icon(Icons.keyboard_arrow_down, color: PgTheme.royalBlue),
-                items: floorChoices
+                icon: const Icon(
+                  Icons.keyboard_arrow_down,
+                  color: PgTheme.royalBlue,
+                ),
+                items: {...floorChoices, floor}
                     .map(
                       (f) => DropdownMenuItem(
                         value: f,
@@ -475,6 +505,7 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
                         Icons.keyboard_arrow_down,
                         color: PgTheme.royalBlue,
                       ),
+                      isExpanded: true,
                       items: sharingChoices
                           .map(
                             (s) => DropdownMenuItem(
@@ -590,9 +621,7 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
               TextFormField(
                 controller: areaController,
                 keyboardType: TextInputType.number,
-                decoration: outlineDeco.copyWith(
-                  hintText: 'Area(Sqft)',
-                ),
+                decoration: outlineDeco.copyWith(hintText: 'Area(Sqft)'),
               ),
               const SizedBox(height: 18),
               // Is this Room available to Rent
@@ -636,9 +665,7 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
               // Remarks
               TextFormField(
                 controller: remarksController,
-                decoration: outlineDeco.copyWith(
-                  hintText: 'Remarks',
-                ),
+                decoration: outlineDeco.copyWith(hintText: 'Remarks'),
               ),
               const SizedBox(height: 16),
             ],
@@ -647,9 +674,8 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
 
             // Accordion 2: Room Facilities
             InkWell(
-              onTap: () => setState(
-                () => isFacilitiesExpanded = !isFacilitiesExpanded,
-              ),
+              onTap: () =>
+                  setState(() => isFacilitiesExpanded = !isFacilitiesExpanded),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
@@ -719,12 +745,13 @@ class _FacilityPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final unselectedBorder =
-        isDark ? const Color(0xff3f4561) : const Color(0xffd1d5db);
-    final unselectedBg =
-        isDark ? const Color(0xff1a1d2c) : Colors.white;
-    final selectedBg =
-        isDark ? const Color(0xff1e3a8a) : const Color(0xffeff4ff);
+    final unselectedBorder = isDark
+        ? const Color(0xff3f4561)
+        : const Color(0xffd1d5db);
+    final unselectedBg = isDark ? const Color(0xff1a1d2c) : Colors.white;
+    final selectedBg = isDark
+        ? const Color(0xff1e3a8a)
+        : const Color(0xffeff4ff);
     final selectedBorder = PgTheme.royalBlue;
     final textColor = selected
         ? PgTheme.royalBlue

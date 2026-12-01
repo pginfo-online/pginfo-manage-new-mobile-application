@@ -179,14 +179,18 @@ class PgRepository {
     const limit = 100;
     final items = <String, Property>{};
     for (var page = 1; ; page++) {
-      final batch = pageData(
-        await api.get('/properties', query: {'page': page, 'limit': limit}),
-        Property.fromJson,
+      final response = await api.get(
+        '/properties',
+        query: {'page': page, 'limit': limit, 'view': 'selector'},
       );
+      final batch = pageData(response, Property.fromJson);
       for (final property in batch) {
         items[property.id] = property;
       }
-      if (batch.length < limit) return items.values.toList();
+      if (batch.length < limit ||
+          (response is Map && response['meta']?['hasMore'] == false)) {
+        return items.values.toList();
+      }
     }
   }
 
@@ -397,7 +401,7 @@ final operationsViewModelProvider = Provider(
   (ref) => PgOperationsViewModel(ref.watch(repositoryProvider)),
 );
 final propertiesProvider = FutureProvider<List<Property>>((ref) {
-  ref.watch(sessionProvider);
+  ref.watch(sessionRevisionProvider);
   return ref.watch(repositoryProvider).properties();
 });
 final organizationsProvider = FutureProvider<List<Map<String, dynamic>>>(
@@ -448,11 +452,14 @@ final roomsProvider = AsyncNotifierProvider<RoomsViewModel, List<Room>>(
 );
 
 class RoomsViewModel extends AsyncNotifier<List<Room>> {
+  int generation = 0;
   int page = 1;
   bool hasMore = true;
   bool loadingMore = false;
   @override
   Future<List<Room>> build() async {
+    final revision = ++generation;
+    loadingMore = false;
     page = 1;
     final propertyId = ref.watch(selectedPropertyProvider);
     final search = ref.watch(roomSearchProvider);
@@ -461,11 +468,13 @@ class RoomsViewModel extends AsyncNotifier<List<Room>> {
     final items = await ref
         .watch(repositoryProvider)
         .rooms(propertyId, search: search, floor: floor);
-    hasMore = items.length == 20;
+    if (generation == revision) hasMore = items.length == 20;
     return items;
   }
 
   Future<void> refresh() async {
+    final revision = ++generation;
+    loadingMore = false;
     final propertyId = ref.read(selectedPropertyProvider);
     final search = ref.read(roomSearchProvider);
     final floor = ref.read(roomFloorProvider);
@@ -474,53 +483,15 @@ class RoomsViewModel extends AsyncNotifier<List<Room>> {
       final items = await ref
           .read(repositoryProvider)
           .rooms(propertyId, page: 1, search: search, floor: floor);
+      if (!ref.mounted || revision != generation) return;
       page = 1;
       hasMore = items.length == 20;
       state = AsyncData(items);
     } catch (e, st) {
-      if (state.asData == null) {
+      if (ref.mounted && revision == generation && state.asData == null) {
         state = AsyncError(e, st);
       }
     }
-  }
-
-  void addOptimisticRoom(Room room) {
-    final current = state.asData?.value ?? [];
-    state = AsyncData([room, ...current]);
-  }
-
-  void updateOptimisticRoom(Room room) {
-    final current = state.asData?.value ?? [];
-    state = AsyncData(current.map((r) => r.id == room.id ? room : r).toList());
-  }
-
-  void removeOptimisticRoom(String roomId) {
-    final current = state.asData?.value ?? [];
-    state = AsyncData(current.where((r) => r.id != roomId).toList());
-  }
-
-  void toggleDisableRentOptimistic(String roomId) {
-    final current = state.asData?.value ?? [];
-    state = AsyncData(
-      current
-          .map(
-            (r) => r.id == roomId
-                ? r.copyWith(isDisabledForRent: !r.isDisabledForRent)
-                : r,
-          )
-          .toList(),
-    );
-  }
-
-  void togglePublishOptimistic(String roomId) {
-    final current = state.asData?.value ?? [];
-    state = AsyncData(
-      current
-          .map(
-            (r) => r.id == roomId ? r.copyWith(isPublished: !r.isPublished) : r,
-          )
-          .toList(),
-    );
   }
 
   Future<void> loadMore() async {
@@ -529,12 +500,15 @@ class RoomsViewModel extends AsyncNotifier<List<Room>> {
     final search = ref.read(roomSearchProvider);
     final floor = ref.read(roomFloorProvider);
     if (propertyId == null) return;
+    final revision = generation;
     loadingMore = true;
     try {
       final next = await ref
           .read(repositoryProvider)
           .rooms(propertyId, page: page + 1, search: search, floor: floor);
-      if (propertyId != ref.read(selectedPropertyProvider) ||
+      if (!ref.mounted ||
+          revision != generation ||
+          propertyId != ref.read(selectedPropertyProvider) ||
           search != ref.read(roomSearchProvider) ||
           floor != ref.read(roomFloorProvider)) {
         return;
@@ -543,7 +517,7 @@ class RoomsViewModel extends AsyncNotifier<List<Room>> {
       hasMore = next.length == 20;
       state = AsyncData([...state.asData!.value, ...next]);
     } finally {
-      loadingMore = false;
+      if (revision == generation) loadingMore = false;
     }
   }
 }
@@ -552,6 +526,12 @@ final residentsProvider =
     AsyncNotifierProvider<ResidentsViewModel, List<Resident>>(
       ResidentsViewModel.new,
     );
+
+PagedQuery publishedRoomsQuery(String propertyId) => PagedQuery(
+  path: '/properties/$propertyId/rooms-page',
+  filterName: 'published',
+  filterValue: 'true',
+);
 
 class PagedQuery {
   const PagedQuery({

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,16 @@ import 'package:mobile/app/di/providers.dart';
 import 'package:mobile/core/design_system/theme.dart';
 import 'package:mobile/core/network/api_client.dart';
 import 'package:mobile/features/all/presentation/action_screen.dart';
+
+class _ReceiptApi extends ApiClient {
+  _ReceiptApi() : super(const FlutterSecureStorage());
+
+  @override
+  Future<Uint8List> getPdf(String path, {CancelToken? cancelToken}) async {
+    expect(path, '/payments/payment-fixture/receipt.pdf');
+    throw const ApiFailure('Fixture PDF unavailable', 404);
+  }
+}
 
 class _ReceiptRepository extends PgRepository {
   _ReceiptRepository() : super(ApiClient(const FlutterSecureStorage()));
@@ -59,7 +70,10 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [repositoryProvider.overrideWith((ref) => repository)],
+        overrides: [
+          repositoryProvider.overrideWith((ref) => repository),
+          apiClientProvider.overrideWithValue(_ReceiptApi()),
+        ],
         child: MaterialApp(
           theme: PgTheme.build(Brightness.dark),
           home: const ActionScreen(
@@ -70,19 +84,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Receipt RCP-2026-1234'), findsOneWidget);
-    final copy = find.text('Copy receipt details');
-    await tester.scrollUntilVisible(
-      copy,
-      250,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListView),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await tester.tap(copy);
+    expect(find.text('Payment receipt'), findsOneWidget);
+    await tester.tap(find.byTooltip('Copy receipt details'));
     await tester.pumpAndSettle();
     expect(clipboard, contains('Example Accommodation'));
     expect(clipboard, contains('₹1,500.50'));

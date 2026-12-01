@@ -10,13 +10,6 @@ import '../../../shared/components/common.dart';
 import '../../../shared/models/models.dart';
 import 'property_screens.dart';
 
-final _complaintsForProperty =
-    FutureProvider.family<List<Map<String, dynamic>>, String>(
-      (ref, propertyId) => ref
-          .watch(repositoryProvider)
-          .list('/complaints', query: {'propertyId': propertyId}),
-    );
-
 class PropertyDashboardScreen extends ConsumerStatefulWidget {
   const PropertyDashboardScreen({super.key});
   @override
@@ -76,7 +69,7 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
             : TabBarView(
                 children: [
                   _roomTab(propertyId, property, rooms),
-                  _listingTab(rooms),
+                  _listingTab(propertyId),
                   _complaintTab(propertyId),
                   Center(
                     child: Text(
@@ -107,9 +100,9 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
             ?.where(
               (room) =>
                   (!filters.contains('VACANT_BEDS') ||
-                      room.beds.any((bed) => bed.status == 'AVAILABLE')) &&
+                      room.beds.any(room.canAssignBed)) &&
                   (!filters.contains('NO_VACANCY') ||
-                      room.beds.every((bed) => bed.status != 'AVAILABLE')) &&
+                      !room.beds.any(room.canAssignBed)) &&
                   (!filters.contains('PUBLISHED') || room.isPublished) &&
                   (!filters.any(
                         (f) => const [
@@ -170,32 +163,14 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
             ),
           ),
           SliverToBoxAdapter(
-            child: SizedBox(
-              height: 158,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                children: [
-                  SizedBox(
-                    width: 160,
-                    child: _summaryCard(
-                      'View Analytics Dashboard',
-                      '↗',
-                      onTap: () => context.push('/analytics'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 160,
-                    child: _summaryCard(
-                      'Total Rooms',
-                      property == null ? '…' : '${property.roomCount}',
-                    ),
-                  ),
-                ],
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              title: const Text('Total Rooms'),
+              subtitle: Text(property == null ? '…' : '${property.roomCount}'),
+              trailing: IconButton(
+                tooltip: 'View Analytics Dashboard',
+                icon: const Icon(Icons.insights_outlined),
+                onPressed: () => context.push('/analytics'),
               ),
             ),
           ),
@@ -287,8 +262,13 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: TextButton(
-                    onPressed: () =>
-                        ref.read(roomsProvider.notifier).loadMore(),
+                    onPressed: () async {
+                      try {
+                        await ref.read(roomsProvider.notifier).loadMore();
+                      } catch (error) {
+                        if (mounted) showError(context, error);
+                      }
+                    },
                     child: const Text('Load more rooms'),
                   ),
                 ),
@@ -300,108 +280,97 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
     );
   }
 
-  Widget _summaryCard(String label, String value, {VoidCallback? onTap}) =>
-      Card(
-        color: PgTheme.cardBg(context),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    color: PgTheme.blue,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  label,
-                  maxLines: 2,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-              ],
-            ),
-          ),
+  Widget _listingTab(String propertyId) => Consumer(
+    builder: (context, ref, _) {
+      final provider = pagedListProvider(publishedRoomsQuery(propertyId));
+      return PgAsync(
+        value: ref.watch(provider),
+        retry: () => ref.invalidate(provider),
+        placeholder: const SingleChildScrollView(child: PropertyRoomSkeleton()),
+        data: (items) => ListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+          itemCount: items.length + 1,
+          itemBuilder: (context, index) {
+            if (index < items.length) {
+              final room = Room.fromJson(items[index]);
+              return Padding(
+                key: ValueKey(room.id),
+                padding: const EdgeInsets.only(bottom: 12),
+                child: RoomDashboardCard(room: room),
+              );
+            }
+            if (items.isEmpty) {
+              return const Center(child: Text('No rooms are published.'));
+            }
+            if (!ref.read(provider.notifier).hasMore) {
+              return const SizedBox.shrink();
+            }
+            return TextButton(
+              onPressed: () async {
+                try {
+                  await ref.read(provider.notifier).loadMore();
+                } catch (error) {
+                  if (context.mounted) showError(context, error);
+                }
+              },
+              child: const Text('Load more rooms'),
+            );
+          },
         ),
-      );
-
-  Widget _listingTab(AsyncValue<List<Room>> rooms) => PgAsync(
-    value: rooms,
-    placeholder: const SingleChildScrollView(child: PropertyRoomSkeleton()),
-    retry: () => ref.invalidate(roomsProvider),
-    data: (items) {
-      final published = items.where((room) => room.isPublished).toList();
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(
-            'Published rooms',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 12),
-          for (final room in published)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: RoomDashboardCard(room: room),
-            ),
-          if (published.isEmpty && !ref.read(roomsProvider.notifier).hasMore)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: Text('No rooms are published.')),
-            ),
-          if (ref.read(roomsProvider.notifier).hasMore)
-            Center(
-              child: TextButton(
-                onPressed: () => ref.read(roomsProvider.notifier).loadMore(),
-                child: const Text('Load more rooms'),
-              ),
-            ),
-        ],
       );
     },
   );
 
   Widget _complaintTab(String id) => Consumer(
-    builder: (context, ref, _) => PgAsync(
-      value: ref.watch(_complaintsForProperty(id)),
-      placeholder: const Column(
-        children: [
-          PgCard(child: PgSkeleton(height: 52)),
-          PgCard(child: PgSkeleton(height: 52)),
-        ],
-      ),
-      retry: () => ref.invalidate(_complaintsForProperty(id)),
-      data: (items) => ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (items.isEmpty)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Text('No complaints for this property.'),
+    builder: (context, ref, _) {
+      final provider = pagedListProvider(
+        PagedQuery(path: '/complaints', propertyId: id),
+      );
+      return PgAsync(
+        value: ref.watch(provider),
+        placeholder: const Column(
+          children: [
+            PgCard(child: PgSkeleton(height: 52)),
+            PgCard(child: PgSkeleton(height: 52)),
+          ],
+        ),
+        retry: () => ref.invalidate(provider),
+        data: (items) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (items.isEmpty)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Text('No complaints for this property.'),
+                ),
               ),
-            ),
-          for (final item in items)
-            Card(
-              color: PgTheme.cardBg(context),
-              child: ListTile(
-                title: Text('${item['description'] ?? 'Complaint'}'),
-                subtitle: Text('${item['status'] ?? ''}'),
+            for (final item in items)
+              Card(
+                color: PgTheme.cardBg(context),
+                child: ListTile(
+                  onTap: () =>
+                      context.push('/action/complaint?id=${item['id']}'),
+                  title: Text('${item['description'] ?? 'Complaint'}'),
+                  subtitle: Text('${item['status'] ?? ''}'),
+                ),
               ),
-            ),
-        ],
-      ),
-    ),
+            if (ref.read(provider.notifier).hasMore)
+              TextButton(
+                onPressed: () async {
+                  try {
+                    await ref.read(provider.notifier).loadMore();
+                  } catch (error) {
+                    if (context.mounted) showError(context, error);
+                  }
+                },
+                child: const Text('Load more complaints'),
+              ),
+          ],
+        ),
+      );
+    },
   );
 }
 
@@ -412,11 +381,35 @@ class RoomDashboardCard extends ConsumerStatefulWidget {
   ConsumerState<RoomDashboardCard> createState() => _RoomDashboardCardState();
 }
 
-class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
-  bool open = false;
+class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
+    with SingleTickerProviderStateMixin {
+  static const actionWidth = 165.0;
+  late final slide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  );
+  void settle(bool reveal) {
+    final target = reveal ? 1.0 : 0.0;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      slide.value = target;
+    } else {
+      slide.animateTo(target, curve: Curves.easeOutCubic);
+    }
+  }
+
+  @override
+  void dispose() {
+    slide.dispose();
+    super.dispose();
+  }
+
   bool busy = false;
 
-  Future<void> action(String path, {bool delete = false}) async {
+  Future<void> action({
+    bool delete = false,
+    bool? disabled,
+    bool? published,
+  }) async {
     if (delete) {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -437,36 +430,34 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
           ],
         ),
       );
-      if (confirmed != true) return;
+      if (confirmed != true || !mounted) return;
     }
 
     setState(() => busy = true);
-    final isDisableRent = path.contains('toggle-disable-rent');
-    final isPublish = path.contains('toggle-publish');
-
-    // Optimistic UI updates - instant response for user
-    if (delete) {
-      ref.read(roomsProvider.notifier).removeOptimisticRoom(widget.room.id);
-    } else if (isDisableRent) {
-      ref
-          .read(roomsProvider.notifier)
-          .toggleDisableRentOptimistic(widget.room.id);
-    } else if (isPublish) {
-      ref.read(roomsProvider.notifier).togglePublishOptimistic(widget.room.id);
-    }
-    setState(() => open = false);
-
+    final room = widget.room;
+    final path = '/rooms/${room.id}';
+    final container = ProviderScope.containerOf(context);
+    final repository = container.read(operationsViewModelProvider);
+    final propertyId = container.read(selectedPropertyProvider);
+    settle(false);
     try {
       if (delete) {
-        await ref.read(operationsViewModelProvider).delete(path);
+        await repository.delete(path);
+        container.invalidate(propertiesProvider);
       } else {
-        await ref.read(operationsViewModelProvider).update(path, {});
+        await repository.update(path, {
+          'isDisabledForRent': ?disabled,
+          'isPublished': ?published,
+        });
       }
-      ref.invalidate(roomProvider(widget.room.id));
-      ref.invalidate(propertiesProvider);
+      if (propertyId != null) {
+        container.invalidate(
+          pagedListProvider(publishedRoomsQuery(propertyId)),
+        );
+      }
+      container.invalidate(roomsProvider);
+      container.invalidate(roomProvider(room.id));
     } catch (error) {
-      // Revert optimistic update on failure
-      ref.read(roomsProvider.notifier).refresh();
       if (mounted) showError(context, error);
     } finally {
       if (mounted) {
@@ -478,7 +469,7 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
   @override
   Widget build(BuildContext context) {
     final room = widget.room;
-    final vacant = room.beds.where((b) => b.status == 'AVAILABLE').length;
+    final vacant = room.beds.where(room.canAssignBed).length;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = PgTheme.cardBg(context);
     final secondaryBg = PgTheme.secondaryBg(context);
@@ -495,7 +486,7 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
                 color: isDark
                     ? const Color(0xff161926)
                     : const Color(0xfff3f4f8),
-                width: 165,
+                width: actionWidth,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -508,8 +499,7 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
                     TextButton(
                       onPressed: busy
                           ? null
-                          : () =>
-                                action('/rooms/${room.id}/toggle-disable-rent'),
+                          : () => action(disabled: !room.isDisabledForRent),
                       child: Text(
                         room.isDisabledForRent
                             ? 'Enable for Rent'
@@ -519,13 +509,11 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
                     TextButton(
                       onPressed: busy
                           ? null
-                          : () => action('/rooms/${room.id}/toggle-publish'),
+                          : () => action(published: !room.isPublished),
                       child: Text(room.isPublished ? 'Unpublish' : 'Publish'),
                     ),
                     TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => action('/rooms/${room.id}', delete: true),
+                      onPressed: busy ? null : () => action(delete: true),
                       child: const Text(
                         'Delete Room',
                         style: TextStyle(color: Colors.red),
@@ -536,12 +524,25 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
               ),
             ),
           ),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            transform: Matrix4.translationValues(open ? -165 : 0, 0, 0),
+          AnimatedBuilder(
+            animation: slide,
+            builder: (context, child) => Transform.translate(
+              offset: Offset(-actionWidth * slide.value, 0),
+              child: child,
+            ),
             child: GestureDetector(
-              onHorizontalDragEnd: (details) =>
-                  setState(() => open = (details.primaryVelocity ?? 0) < 0),
+              onHorizontalDragStart: (_) => slide.stop(),
+              onHorizontalDragUpdate: (details) {
+                slide.value = (slide.value - details.delta.dx / actionWidth)
+                    .clamp(0.0, 1.0);
+              },
+              onHorizontalDragCancel: () => settle(slide.value >= .5),
+              onHorizontalDragEnd: (details) {
+                final velocity = details.primaryVelocity ?? 0;
+                settle(
+                  velocity.abs() >= 250 ? velocity < 0 : slide.value >= .5,
+                );
+              },
               child: Material(
                 color: cardBg,
                 child: Column(
@@ -555,8 +556,8 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(8),
                               child: SizedBox(
-                                width: 60,
-                                height: 60,
+                                width: 48,
+                                height: 48,
                                 child: room.images.isEmpty
                                     ? ColoredBox(
                                         color: headerBg,
@@ -608,7 +609,7 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
                                 Icons.more_vert,
                                 color: PgTheme.blue,
                               ),
-                              onPressed: () => setState(() => open = !open),
+                              onPressed: () => settle(slide.value < .5),
                             ),
                           ],
                         ),
@@ -633,7 +634,7 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
                                   height: 40,
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
-                                    color: bed.status == 'AVAILABLE'
+                                    color: room.canAssignBed(bed)
                                         ? PgTheme.availableBedBg(context)
                                         : PgTheme.occupiedBedBg(context),
                                     borderRadius: BorderRadius.circular(5),
@@ -641,7 +642,7 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
                                   child: Icon(
                                     Icons.bed,
                                     size: 20,
-                                    color: bed.status == 'AVAILABLE'
+                                    color: room.canAssignBed(bed)
                                         ? PgTheme.availableBedFg(context)
                                         : PgTheme.occupiedBedFg(context),
                                   ),
@@ -651,8 +652,11 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
                           const Spacer(),
                           IconButton.filled(
                             tooltip: 'Add tenant',
-                            onPressed: () =>
-                                context.push('/tenants/new?roomId=${room.id}'),
+                            onPressed: room.canAssignTenant
+                                ? () => context.push(
+                                    '/tenants/new?roomId=${room.id}',
+                                  )
+                                : null,
                             icon: const Icon(Icons.person_add_alt_1),
                           ),
                         ],
@@ -708,6 +712,7 @@ void showRoomDetailsSheet(
             final value = ref.watch(roomProvider(roomId));
             return PgAsync(
               value: value,
+              retry: () => ref.invalidate(roomProvider(roomId)),
               data: (room) => StatefulBuilder(
                 builder: (context, setSheetState) => ListView(
                   children: [
@@ -762,7 +767,9 @@ void showRoomDetailsSheet(
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '${room.beds.where((b) => b.status == 'AVAILABLE').length} bed vacant',
+                                  room.isDisabledForRent
+                                      ? 'Rent disabled'
+                                      : '${room.beds.where(room.canAssignBed).length} beds available',
                                   style: const TextStyle(
                                     color: PgTheme.blue,
                                     fontWeight: FontWeight.w600,
@@ -788,14 +795,14 @@ void showRoomDetailsSheet(
                                 children: [
                                   Icon(
                                     Icons.bed,
-                                    color: bed.status == 'AVAILABLE'
+                                    color: room.canAssignBed(bed)
                                         ? PgTheme.availableBedFg(context)
                                         : PgTheme.occupiedBedFg(context),
                                   ),
                                   Text(bed.bedNumber),
                                 ],
                               ),
-                              backgroundColor: bed.status == 'AVAILABLE'
+                              backgroundColor: room.canAssignBed(bed)
                                   ? PgTheme.availableBedBg(context)
                                   : PgTheme.occupiedBedBg(context),
                               onPressed: () =>
@@ -824,14 +831,17 @@ void showRoomDetailsSheet(
                                     : '${tenant.firstName} ${tenant.lastName ?? ''}',
                               ),
                               trailing: TextButton(
-                                onPressed: () {
-                                  Navigator.pop(sheetContext);
-                                  context.push(
-                                    tenant == null
-                                        ? '/tenants/new?roomId=${room.id}&bedId=${bed.id}'
-                                        : '/tenants/${tenant.id}',
-                                  );
-                                },
+                                onPressed:
+                                    tenant == null && !room.canAssignBed(bed)
+                                    ? null
+                                    : () {
+                                        Navigator.pop(sheetContext);
+                                        context.push(
+                                          tenant == null
+                                              ? '/tenants/new?roomId=${room.id}&bedId=${bed.id}'
+                                              : '/tenants/${tenant.id}',
+                                        );
+                                      },
                                 child: Text(
                                   tenant == null ? 'Add Tenant' : 'View',
                                 ),
@@ -873,10 +883,14 @@ void showRoomDetailsSheet(
                           const SizedBox(width: 12),
                           Expanded(
                             child: FilledButton(
-                              onPressed: () {
-                                Navigator.pop(sheetContext);
-                                context.push('/tenants/new?roomId=${room.id}');
-                              },
+                              onPressed: !room.canAssignTenant
+                                  ? null
+                                  : () {
+                                      Navigator.pop(sheetContext);
+                                      context.push(
+                                        '/tenants/new?roomId=${room.id}',
+                                      );
+                                    },
                               child: const Text('Add Tenant'),
                             ),
                           ),

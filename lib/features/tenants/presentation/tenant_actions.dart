@@ -48,6 +48,7 @@ class _TenantQuickActionsState extends ConsumerState<TenantQuickActions> {
       ref.invalidate(residentProvider(person.id));
       ref.invalidate(pagedListProvider);
       ref.invalidate(roomsProvider);
+      ref.invalidate(roomProvider);
       ref.invalidate(dashboardProvider);
       ref.invalidate(
         activityProvider((entityType: 'Resident', entityId: person.id)),
@@ -141,11 +142,43 @@ class _TenantQuickActionsState extends ConsumerState<TenantQuickActions> {
 }
 
 final allocationRoomsProvider = FutureProvider.autoDispose
-    .family<List<Room>, (String, String)>(
+    .family<List<Room>, (String, String, int)>(
       (ref, key) => ref
           .watch(repositoryProvider)
-          .rooms(key.$1, search: key.$2, limit: 100),
+          .rooms(key.$1, search: key.$2, page: key.$3, limit: 20),
     );
+
+class AllocationPages extends StatelessWidget {
+  const AllocationPages({
+    super.key,
+    required this.page,
+    required this.count,
+    required this.onPage,
+  });
+  final int page;
+  final int count;
+  final ValueChanged<int> onPage;
+  @override
+  Widget build(BuildContext context) {
+    if (page == 1 && count < 20) return const SizedBox.shrink();
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton(
+          tooltip: 'Previous rooms',
+          onPressed: page == 1 ? null : () => onPage(page - 1),
+          icon: const Icon(Icons.chevron_left),
+        ),
+        Text('Page $page'),
+        IconButton(
+          tooltip: 'Next rooms',
+          onPressed: count < 20 ? null : () => onPage(page + 1),
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ],
+    );
+  }
+}
 
 class _TenantActionScreen extends ConsumerStatefulWidget {
   const _TenantActionScreen(this.person, this.action);
@@ -164,6 +197,7 @@ class _TenantActionScreenState extends ConsumerState<_TenantActionScreen> {
   final reason = TextEditingController();
   String? room, bed;
   String search = '';
+  int page = 1;
   DateTime date = DateTime.now();
   bool busy = false;
 
@@ -290,6 +324,7 @@ class _TenantActionScreenState extends ConsumerState<_TenantActionScreen> {
                   property = value;
                   room = bed = null;
                   search = '';
+                  page = 1;
                 }),
               ),
             ),
@@ -302,23 +337,28 @@ class _TenantActionScreenState extends ConsumerState<_TenantActionScreen> {
                 labelText: 'Search rooms',
                 prefixIcon: Icon(Icons.search),
               ),
-              onFieldSubmitted: (value) =>
-                  setState(() => search = value.trim()),
+              onFieldSubmitted: (value) => setState(() {
+                search = value.trim();
+                page = 1;
+              }),
             ),
             PgAsync(
-              value: ref.watch(allocationRoomsProvider((property!, search))),
+              value: ref.watch(
+                allocationRoomsProvider((property!, search, page)),
+              ),
               placeholder: const TenantSkeleton(TenantPlaceholder.fields),
-              retry: () =>
-                  ref.invalidate(allocationRoomsProvider((property!, search))),
+              retry: () => ref.invalidate(
+                allocationRoomsProvider((property!, search, page)),
+              ),
               data: (rooms) {
-                final available = rooms.where(
-                  (item) =>
-                      !item.isDisabledForRent &&
-                      (item.beds.isEmpty ||
-                          item.beds.any((bed) => bed.status == 'AVAILABLE')),
-                );
+                final available = rooms.where((item) => item.canAssignTenant);
                 return Column(
                   children: [
+                    AllocationPages(
+                      page: page,
+                      count: rooms.length,
+                      onPage: (value) => setState(() => page = value),
+                    ),
                     if (available.isEmpty)
                       const ListTile(title: Text('No available rooms')),
                     for (final item in available)
@@ -336,7 +376,7 @@ class _TenantActionScreenState extends ConsumerState<_TenantActionScreen> {
                           title: Text('Room ${item.roomNumber}'),
                           children: [
                             for (final option in item.beds.where(
-                              (b) => b.status == 'AVAILABLE',
+                              item.canAssignBed,
                             ))
                               ListTile(
                                 title: Text('Bed ${option.bedNumber}'),

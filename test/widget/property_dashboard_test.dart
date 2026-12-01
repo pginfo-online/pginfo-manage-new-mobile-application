@@ -54,10 +54,7 @@ class _PropertyRepository extends PgRepository {
 
   @override
   Future<Room> createRoom(String propertyId, Map<String, dynamic> body) async =>
-      sample.copyWith(
-        id: 'room-new',
-        roomNumber: body['roomNumber'] as String,
-      );
+      sample.copyWith(id: 'room-new', roomNumber: body['roomNumber'] as String);
 
   @override
   Future<void> update(String path, Map<String, dynamic> body) async {}
@@ -97,12 +94,37 @@ void main() {
     expect(find.text('Disable for Rent'), findsOneWidget);
     expect(find.text('Unpublish'), findsOneWidget);
     expect(find.text('Delete Room'), findsOneWidget);
-    await tester.drag(find.text('101'), const Offset(240, 0));
+    await tester.drag(find.byType(RoomDashboardCard), const Offset(240, 0));
     await tester.pumpAndSettle();
     await tester.tap(find.text('101'));
     await tester.pumpAndSettle();
     expect(find.text('Occupancy Status'), findsOneWidget);
     expect(find.text('A'), findsOneWidget);
+  });
+
+  testWidgets('rent-disabled rooms expose no tenant allocation action', (
+    tester,
+  ) async {
+    final room = _PropertyRepository().sample.copyWith(isDisabledForRent: true);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: RoomDashboardCard(room: room)),
+        ),
+      ),
+    );
+    expect(find.text('Rent disabled'), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is IconButton && widget.tooltip == 'Add tenant',
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
   });
 
   testWidgets('Add Room screen matches reference UI fields exactly', (
@@ -179,9 +201,7 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Add Room'), findsOneWidget);
   });
 
-  testWidgets('Add Room screen supports dark mode flawlessly', (
-    tester,
-  ) async {
+  testWidgets('Add Room screen supports dark mode flawlessly', (tester) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);

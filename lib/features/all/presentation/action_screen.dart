@@ -9,6 +9,9 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
+import 'package:dio/dio.dart';
 
 import '../../../app/di/providers.dart';
 import '../../../core/network/api_client.dart';
@@ -42,6 +45,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
   bool busy = false;
   bool profileReady = false;
   Object? profileError;
+  bool sendWhatsappReminder = true;
   XFile? formAttachment;
   XFile? idProofAttachment;
   XFile? agreementAttachment;
@@ -178,6 +182,17 @@ class _ActionState extends ConsumerState<ActionScreen> {
               : phone
               ? mobileValidator
               : requiredText)
+        : phone
+        ? (value) => value == null || value.trim().isEmpty
+              ? null
+              : mobileValidator(value.trim())
+        : key == 'email'
+        ? (value) =>
+              value == null ||
+                  value.trim().isEmpty ||
+                  RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value.trim())
+              ? null
+              : 'Enter a valid email address'
         : null,
   );
   Widget choice(
@@ -242,6 +257,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
       field('rentDueDay').text = '${person['rentDueDay'] ?? ''}';
       setState(() {
         type = person['profession'] as String? ?? 'OTHER';
+        sendWhatsappReminder = person['sendWhatsappReminder'] as bool? ?? true;
         profileReady = true;
       });
     } catch (error) {
@@ -407,6 +423,8 @@ class _ActionState extends ConsumerState<ActionScreen> {
               'status': recordStatus,
             });
           }
+          ref.invalidate(leadStatsProvider);
+          ref.invalidate(pagedListProvider);
           break;
         case 'staff':
           if (property == null || designationId == null) {
@@ -431,6 +449,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
               'status': recordStatus,
             });
           }
+          ref.invalidate(pagedListProvider);
           break;
         case 'complaint-new':
           if (property == null || categoryId == null) {
@@ -443,6 +462,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
             'urgency': type,
           });
           ref.invalidate(dashboardProvider);
+          ref.invalidate(pagedListProvider);
           break;
         case 'announcements':
           if (announcementId == null) {
@@ -457,7 +477,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
           await repo.create('/announcements/$announcementId/send', {});
           break;
         case 'bank':
-          await repo.create('/payouts/onboard-owner', {
+          final account = await repo.create('/payouts/onboard-owner', {
             'ownerName': field('ownerName').text.trim(),
             'email': field('email').text.trim(),
             'phone': field('phone').text.trim(),
@@ -467,7 +487,17 @@ class _ActionState extends ConsumerState<ActionScreen> {
             'ifscCode': field('ifscCode').text.trim().toUpperCase(),
             'propertyId': ?property,
           });
-          break;
+          if (mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('Bank details saved')));
+            if (widget.onSaved != null) {
+              widget.onSaved!();
+            } else {
+              context.pop(account);
+            }
+          }
+          return;
         case 'team':
           final orgId =
               organizationId ?? ref.read(selectedOrganizationProvider);
@@ -498,26 +528,32 @@ class _ActionState extends ConsumerState<ActionScreen> {
                   purpose: 'tenant-document',
                 );
           await repo.updateResident(id, {
+            'sendWhatsappReminder': sendWhatsappReminder,
             'firstName': field('firstName').text.trim(),
             'lastName': field('lastName').text.trim(),
             'mobile': field('mobile').text.trim(),
-            if (field('email').text.trim().isNotEmpty)
-              'email': field('email').text.trim(),
-            if (field('whatsappNumber').text.trim().isNotEmpty)
-              'whatsappNumber': field('whatsappNumber').text.trim(),
-            if (field('emergencyContact').text.trim().isNotEmpty)
-              'emergencyContact': field('emergencyContact').text.trim(),
-            if (field('permanentAddress').text.trim().isNotEmpty)
-              'permanentAddress': field('permanentAddress').text.trim(),
-            if (field('parentName').text.trim().isNotEmpty)
-              'parentName': field('parentName').text.trim(),
-            if (field('parentPhone').text.trim().isNotEmpty)
-              'parentPhone': field('parentPhone').text.trim(),
+            'email': field('email').text.trim().isEmpty
+                ? null
+                : field('email').text.trim(),
+            'whatsappNumber': field('whatsappNumber').text.trim().isEmpty
+                ? null
+                : field('whatsappNumber').text.trim(),
+            'emergencyContact': field('emergencyContact').text.trim().isEmpty
+                ? null
+                : field('emergencyContact').text.trim(),
+            'permanentAddress': field('permanentAddress').text.trim().isEmpty
+                ? null
+                : field('permanentAddress').text.trim(),
+            'parentName': field('parentName').text.trim().isEmpty
+                ? null
+                : field('parentName').text.trim(),
+            'parentPhone': field('parentPhone').text.trim().isEmpty
+                ? null
+                : field('parentPhone').text.trim(),
             'idProofUrl': ?idProofUrl,
             'agreementUrl': ?agreementUrl,
             'monthlyRent': parseRupees(field('monthlyRent').text),
-            if (field('rentDueDay').text.trim().isNotEmpty)
-              'rentDueDay': int.parse(field('rentDueDay').text.trim()),
+            'rentDueDay': int.tryParse(field('rentDueDay').text.trim()),
             'profession': type,
             'notes': field('notes').text.trim(),
           });
@@ -687,12 +723,34 @@ class _ActionState extends ConsumerState<ActionScreen> {
         break;
       case 'bank':
         content = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            input('ownerName', 'Owner name'),
-            input('email', 'Email'),
-            input('phone', 'Phone', phone: true),
-            input('businessName', 'Business name'),
-            choice('Payee type', type, [
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.account_balance_outlined),
+              title: Text('Settlement account'),
+              subtitle: Text('Step 1 of 2 · Bank details'),
+            ),
+            Text(
+              ref.watch(selectedPropertyProvider) == null
+                  ? 'This account will be available as an organization default.'
+                  : 'This account will be linked to the selected property.',
+            ),
+            const SizedBox(height: 16),
+            input('ownerName', 'Account holder name'),
+            input('businessName', 'Registered business or proprietor name'),
+            PgField(
+              'Settlement email',
+              controller: field('email'),
+              keyboardType: TextInputType.emailAddress,
+              validator: (value) =>
+                  RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                      .hasMatch(value?.trim() ?? '')
+                  ? null
+                  : 'Enter a valid email address',
+            ),
+            input('phone', 'Indian mobile number', phone: true),
+            choice('Legal account type', type, [
               'individual',
               'proprietorship',
               'partnership',
@@ -709,6 +767,15 @@ class _ActionState extends ConsumerState<ActionScreen> {
                   : 'Enter a 9 to 18 digit account number',
             ),
             PgField(
+              'Confirm account number',
+              controller: field('confirmAccountNumber'),
+              keyboardType: TextInputType.number,
+              validator: (value) =>
+                  value?.trim() == field('accountNumber').text.trim()
+                  ? null
+                  : 'Account numbers must match',
+            ),
+            PgField(
               'IFSC code',
               controller: field('ifscCode'),
               validator: (value) =>
@@ -718,7 +785,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
                   : 'Enter a valid IFSC code',
             ),
             const Text(
-              'PGInfo will review these bank details for manual payouts.',
+              'Complete Cashfree verification to collect rent online.',
             ),
           ],
         );
@@ -779,6 +846,13 @@ class _ActionState extends ConsumerState<ActionScreen> {
               'WhatsApp number',
               required: false,
               phone: true,
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Send WhatsApp reminders'),
+              value: sendWhatsappReminder,
+              onChanged: (value) =>
+                  setState(() => sendWhatsappReminder = value),
             ),
             input('emergencyContact', 'Emergency contact', required: false),
             input(
@@ -1354,10 +1428,14 @@ class _NotificationsScreen extends ConsumerWidget {
   );
 }
 
-final _receiptProvider = FutureProvider.autoDispose
-    .family<Map<String, dynamic>, String>(
-      (ref, id) => ref.watch(operationsViewModelProvider).receipt(id),
-    );
+final _receiptPdfProvider = FutureProvider.autoDispose
+    .family<Uint8List, String>((ref, id) {
+      final cancel = CancelToken();
+      ref.onDispose(cancel.cancel);
+      return ref
+          .watch(apiClientProvider)
+          .getPdf('/payments/$id/receipt.pdf', cancelToken: cancel);
+    });
 
 class _ReceiptScreen extends ConsumerWidget {
   const _ReceiptScreen({required this.id});
@@ -1366,119 +1444,63 @@ class _ReceiptScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final receiptId = id;
-    final provider = receiptId == null ? null : _receiptProvider(receiptId);
+    final provider = receiptId == null ? null : _receiptPdfProvider(receiptId);
     return Scaffold(
-      appBar: const PgHeader(title: 'Payment receipt'),
+      appBar: PgHeader(
+        title: 'Payment receipt',
+        actions: [
+          if (receiptId != null)
+            IconButton(
+              icon: const Icon(Icons.copy_outlined),
+              tooltip: 'Copy receipt details',
+              onPressed: () async {
+                try {
+                  final receipt = await ref
+                      .read(operationsViewModelProvider)
+                      .receipt(receiptId);
+                  final tenant = receipt['resident'] as Map;
+                  await Clipboard.setData(
+                    ClipboardData(
+                      text: [
+                        'PGInfo payment receipt ${receipt['receiptNumber']}',
+                        'Tenant: ${tenant['name']}',
+                        'Property: ${tenant['property']}',
+                        'Amount paid: ${receipt['amountFormatted']}',
+                        if (receipt['reference'] case final String reference)
+                          'Reference: $reference',
+                        if ((receipt['refundedAmountPaise'] as num? ?? 0) > 0)
+                          'Refunded: ${receipt['refundedAmountFormatted']}',
+                      ].join('\n'),
+                    ),
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Receipt details copied')),
+                    );
+                  }
+                } catch (error) {
+                  if (context.mounted) showError(context, error);
+                }
+              },
+            ),
+        ],
+      ),
       body: provider == null
           ? const Center(child: Text('Receipt unavailable'))
           : PgAsync(
               value: ref.watch(provider),
               retry: () => ref.invalidate(provider),
-              data: (data) => _ReceiptDetails(data: data),
+              data: (bytes) => PdfPreview(
+                build: (_) => bytes,
+                pdfFileName: 'receipt-$receiptId.pdf',
+                initialPageFormat: PdfPageFormat.a4,
+                canChangePageFormat: false,
+                canChangeOrientation: false,
+                canDebug: false,
+              ),
             ),
     );
   }
-}
-
-class _ReceiptDetails extends StatelessWidget {
-  const _ReceiptDetails({required this.data});
-  final Map<String, dynamic> data;
-
-  @override
-  Widget build(BuildContext context) {
-    final resident = data['resident'] as Map? ?? {};
-    final number = data['receiptNumber'] ?? '';
-    final rows = <(String, String)>[
-      ('Tenant', '${resident['name'] ?? '—'}'),
-      ('Property', '${resident['property'] ?? '—'}'),
-      (
-        'Amount paid',
-        '${data['amountFormatted'] ?? rupees(data['amountPaise'] as num? ?? 0)}',
-      ),
-      ('Payment method', '${data['mode'] ?? '—'}'.replaceAll('_', ' ')),
-      ('Collection date', '${data['collectionDate'] ?? '—'}'.split('T').first),
-      if (data['reference'] case final String reference)
-        ('Reference', reference),
-      if ((data['refundedAmountPaise'] as num? ?? 0) > 0)
-        ('Refunded', '${data['refundedAmountFormatted']}'),
-      if (data['allocations'] case final List allocations)
-        for (final allocation in allocations.whereType<Map>())
-          (
-            '${allocation['description'] ?? allocation['type'] ?? 'Charge'}'
-                .replaceAll('_', ' '),
-            '${allocation['amountFormatted']}',
-          ),
-    ];
-    final shareText = [
-      'PGInfo payment receipt $number',
-      for (final row in rows) '${row.$1}: ${row.$2}',
-    ].join('\n');
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        PgCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Receipt $number',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const Divider(),
-              for (final row in rows)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(row.$1),
-                  subtitle: SelectableText(row.$2),
-                ),
-            ],
-          ),
-        ),
-        Builder(
-          builder: (buttonContext) => FilledButton.icon(
-            onPressed: () async {
-              try {
-                await SharePlus.instance.share(
-                  ShareParams(
-                    text: shareText,
-                    subject: 'PGInfo payment receipt $number',
-                    sharePositionOrigin: _receiptShareOrigin(buttonContext),
-                  ),
-                );
-              } catch (error) {
-                if (context.mounted) showError(context, error);
-              }
-            },
-            icon: const Icon(Icons.share_outlined),
-            label: const Text('Share receipt'),
-          ),
-        ),
-        OutlinedButton.icon(
-          onPressed: () async {
-            try {
-              await Clipboard.setData(ClipboardData(text: shareText));
-              if (context.mounted) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('Receipt copied')));
-              }
-            } catch (error) {
-              if (context.mounted) showError(context, error);
-            }
-          },
-          icon: const Icon(Icons.copy),
-          label: const Text('Copy receipt details'),
-        ),
-      ],
-    );
-  }
-}
-
-Rect? _receiptShareOrigin(BuildContext context) {
-  final box = context.findRenderObject();
-  return box is RenderBox && box.hasSize
-      ? box.localToGlobal(Offset.zero) & box.size
-      : null;
 }
 
 class _ReportScreen extends ConsumerWidget {

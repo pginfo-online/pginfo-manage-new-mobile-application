@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -1117,6 +1119,34 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
     super.dispose();
   }
 
+  Future<void> sendBalanceReminder() async {
+    setState(() => busy = true);
+    try {
+      final result = moneyMap(
+        await ref.read(apiClientProvider).post(
+          '/announcements/reminders/rent',
+          {'residentId': widget.residentId, 'channel': 'WHATSAPP'},
+        ),
+      );
+      if (!mounted) return;
+      if (moneyInt(result['remindersSent']) == 0) {
+        showError(
+          context,
+          result['whatsappError'] ??
+              'No reminder sent. Check the balance and WhatsApp preference.',
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Reminder accepted by WhatsApp')),
+        );
+      }
+    } catch (error) {
+      if (mounted) showError(context, error);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> showPaymentQr() async {
     setState(() => busy = true);
     try {
@@ -1126,7 +1156,8 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
             .post('/money/residents/${widget.residentId}/payment-qr', {}),
       );
       if (!mounted) return;
-      final url = response['qrImageUrl'] as String;
+      final qr = response['qrImageUrl'] as String;
+      final url = response['paymentLink'] as String;
       final expiry = DateTime.tryParse('${response['expiresAt']}')?.toLocal();
       await showDialog<void>(
         context: context,
@@ -1138,15 +1169,15 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
               children: [
                 Text(moneyAmount(moneyInt(response['amount']))),
                 const SizedBox(height: 12),
-                Image.network(
-                  url,
+                Image.memory(
+                  base64Decode(qr.split(',').last),
                   width: 210,
                   height: 210,
                   fit: BoxFit.contain,
-                  semanticLabel: 'Razorpay UPI payment QR code',
+                  semanticLabel: 'Cashfree payment link QR code',
                   errorBuilder: (_, _, _) => const Center(
                     child: Text(
-                      'Use Share QR to open or send the payment code.',
+                      'Use Share payment link to send the checkout link.',
                     ),
                   ),
                 ),
@@ -1167,7 +1198,7 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                     await SharePlus.instance.share(
                       ShareParams(
                         text:
-                            'Pay ${moneyAmount(moneyInt(response['amount']))} to PGInfo using this Razorpay UPI payment QR.\n$url',
+                            'Pay ${moneyAmount(moneyInt(response['amount']))} to PGInfo using this Cashfree payment link.\n$url',
                         sharePositionOrigin: moneyShareOrigin(button),
                       ),
                     );
@@ -1176,7 +1207,7 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                   }
                 },
                 icon: const Icon(Icons.share_outlined),
-                label: const Text('Share QR'),
+                label: const Text('Share payment link'),
               ),
             ),
           ],
@@ -1297,6 +1328,59 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                               busy ? 'Creating…' : 'Create Payment Link',
                             ),
                           ),
+                        if (widget.action != 'Remind Parent' &&
+                            moneyInt(data['totalDues']) > 0)
+                          OutlinedButton.icon(
+                            onPressed: busy ? null : sendBalanceReminder,
+                            icon: const Icon(Icons.notifications_outlined),
+                            label: const Text('Send balance reminder'),
+                          ),
+                        if (widget.action != 'Remind Parent' &&
+                            data['paymentLink'] != null)
+                          OutlinedButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    setState(() => busy = true);
+                                    try {
+                                      final result = moneyMap(
+                                        await ref
+                                            .read(apiClientProvider)
+                                            .post(
+                                              '/money/residents/${widget.residentId}/payment-link/whatsapp',
+                                              {},
+                                            ),
+                                      );
+                                      if (result['success'] != true) {
+                                        throw Exception(
+                                          result['error'] ??
+                                              'WhatsApp rejected the message',
+                                        );
+                                      }
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Payment link accepted by WhatsApp',
+                                                ),
+                                              ),
+                                            );
+                                        ref.invalidate(
+                                          moneyObjectProvider(query),
+                                        );
+                                      }
+                                    } catch (error) {
+                                      if (context.mounted) {
+                                        showError(context, error);
+                                      }
+                                    } finally {
+                                      if (mounted) setState(() => busy = false);
+                                    }
+                                  },
+                            icon: const Icon(Icons.chat_outlined),
+                            label: const Text('Send payment link by WhatsApp'),
+                          ),
                         if (moneyInt(data['totalDues']) > 0)
                           OutlinedButton.icon(
                             onPressed: busy ? null : showPaymentQr,
@@ -1320,19 +1404,26 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                                           : '${data['message']}',
                                     ),
                               icon: const Icon(Icons.chat_outlined),
-                              label: const Text('WhatsApp'),
+                              label: const Text('Open WhatsApp'),
                             ),
                             OutlinedButton.icon(
                               onPressed: data['paymentLink'] == null
                                   ? null
-                                  : () => SharePlus.instance.share(
-                                      ShareParams(
-                                        text: '${data['message']}',
-                                        sharePositionOrigin: moneyShareOrigin(
-                                          context,
-                                        ),
-                                      ),
-                                    ),
+                                  : () async {
+                                      try {
+                                        await SharePlus.instance.share(
+                                          ShareParams(
+                                            text: '${data['paymentLink']}',
+                                            sharePositionOrigin:
+                                                moneyShareOrigin(context),
+                                          ),
+                                        );
+                                      } catch (error) {
+                                        if (context.mounted) {
+                                          showError(context, error);
+                                        }
+                                      }
+                                    },
                               icon: const Icon(Icons.share_outlined),
                               label: const Text('Share Link'),
                             ),

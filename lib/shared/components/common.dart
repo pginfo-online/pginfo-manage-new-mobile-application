@@ -12,7 +12,7 @@ class PgLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipOval(
     child: Image.asset(
-      'ui/ref.png',
+      'ui/pginfo-logo.png',
       width: size,
       height: size,
       semanticLabel: 'PgInfo',

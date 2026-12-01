@@ -42,6 +42,17 @@ abstract class Room with _$Room {
   factory Room.fromJson(Map<String, dynamic> json) => _$RoomFromJson(json);
 }
 
+extension RoomAvailability on Room {
+  bool get acceptsRent =>
+      !isDisabledForRent &&
+      status != 'ARCHIVED' &&
+      status != 'UNDER_MAINTENANCE';
+  bool canAssignBed(Bed bed) =>
+      acceptsRent && !bed.isDisabledForRent && bed.status == 'AVAILABLE';
+  bool get canAssignTenant =>
+      acceptsRent && (beds.isEmpty || beds.any(canAssignBed));
+}
+
 @freezed
 abstract class PropertySummary with _$PropertySummary {
   const factory PropertySummary({

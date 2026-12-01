@@ -223,6 +223,22 @@ class ApiClient {
       cancelToken: cancelToken,
     ),
   );
+  Future<Uint8List> getPdf(String path, {CancelToken? cancelToken}) async {
+    final bytes = await _request(
+      () => dio.get<dynamic>(
+        path,
+        options: Options(responseType: ResponseType.bytes),
+        cancelToken: cancelToken,
+      ),
+    );
+    if (bytes is! List<int> ||
+        bytes.length < 5 ||
+        ascii.decode(bytes.take(5).toList(), allowInvalid: true) != '%PDF-') {
+      throw const ApiFailure('Receipt PDF unavailable', null);
+    }
+    return Uint8List.fromList(bytes);
+  }
+
   Future<dynamic> post(String path, Map<String, dynamic> data) async =>
       _request(
         () => dio.post<dynamic>(
