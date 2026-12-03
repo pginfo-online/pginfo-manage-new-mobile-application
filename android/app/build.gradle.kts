@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.pginfo.manage"
+    namespace = "com.pginfo.onlinee"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -17,7 +17,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.pginfo.manage"
+        applicationId = "com.pginfo.onlinee"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion // Minimum for flutter_secure_storage and modern API support

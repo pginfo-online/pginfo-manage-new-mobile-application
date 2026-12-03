@@ -23,7 +23,7 @@
 -keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
 
 ## Keep model classes (Freezed / JSON serialization)
--keep class com.pginfo.manage.** { *; }
+-keep class com.pginfo.onlinee.** { *; }
 
 ## General Android
 -keepattributes *Annotation*

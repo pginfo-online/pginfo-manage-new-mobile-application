@@ -27,10 +27,10 @@ class PhoneOtpForm extends ConsumerStatefulWidget {
 
 class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   static const _phoneHint = MethodChannel(
-    'com.pginfo.manage/phone_number_hint',
+    'com.pginfo.onlinee/phone_number_hint',
   );
 
-  static const _sms = MethodChannel('com.pginfo.manage/sms_retriever');
+  static const _sms = MethodChannel('com.pginfo.onlinee/sms_retriever');
   static int _nextListenerId = 0;
   int? _listenerId;
   String? _detectedCode;

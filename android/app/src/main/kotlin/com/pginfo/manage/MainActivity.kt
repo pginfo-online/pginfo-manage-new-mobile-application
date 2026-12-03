@@ -1,4 +1,4 @@
-package com.pginfo.manage
+package com.pginfo.onlinee
 
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -46,7 +46,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         smsChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "com.pginfo.manage/sms_retriever",
+            "com.pginfo.onlinee/sms_retriever",
         ).also { channel ->
             channel.setMethodCallHandler { call, result ->
                 val id = call.arguments as? Int
@@ -64,7 +64,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         phoneNumberChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "com.pginfo.manage/phone_number_hint",
+            "com.pginfo.onlinee/phone_number_hint",
         ).also { channel ->
             channel.setMethodCallHandler { call, result ->
                 if (call.method == "requestPhoneNumber") {

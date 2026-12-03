@@ -8,7 +8,7 @@
 PRODUCT_NAME = mobile
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.pginfo.manage
+PRODUCT_BUNDLE_IDENTIFIER = com.pginfo.onlinee
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 PgInfo. All rights reserved.
