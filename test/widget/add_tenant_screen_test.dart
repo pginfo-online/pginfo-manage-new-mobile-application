@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/app/di/providers.dart';
 import 'package:mobile/core/network/api_client.dart';
+import 'package:mobile/core/design_system/theme.dart';
 import 'package:mobile/features/tenants/presentation/add_tenant_screen.dart';
 import 'package:mobile/shared/models/models.dart';
 
@@ -26,14 +27,15 @@ class _TenantRepository extends PgRepository {
     int limit = 20,
     String search = '',
     String? floor,
+    Set<String> filters = const {},
   }) async => [
-    const Room(
+    Room(
       id: 'room-1',
       roomNumber: '101',
       sharingType: 'DOUBLE',
-      rentAmount: 1200000,
+      rentAmount: propertyId == 'property-1' ? 1200000 : 1450000,
       status: 'AVAILABLE',
-      beds: [Bed(id: 'bed-1', bedNumber: 'A', status: 'AVAILABLE')],
+      beds: const [Bed(id: 'bed-1', bedNumber: 'A', status: 'AVAILABLE')],
     ),
   ];
 }
@@ -100,4 +102,99 @@ void main() {
       expect(find.text('Opening balance'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'invalid wizard submission returns to contact fields without losing payment edits',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            repositoryProvider.overrideWith((ref) => _TenantRepository()),
+            selectedPropertyProvider.overrideWith(_SelectedProperty.new),
+          ],
+          child: MaterialApp(
+            theme: PgTheme.build(Brightness.dark),
+            home: const AddTenantScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Payment\nDetails'));
+      await tester.pumpAndSettle();
+      final rent = find.widgetWithText(TextFormField, 'Monthly rent');
+      await tester.enterText(rent, '9250');
+      await tester.tap(find.widgetWithText(FilledButton, 'Add Tenant'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a first name'), findsOneWidget);
+      expect(find.text('Enter a valid 10-digit mobile number'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'First name'),
+        'Asha',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Mobile number'),
+        '9876543210',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stay dates'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextFormField>(rent).controller!.text, '9250');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('changing allocation refreshes the suggested rent', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          repositoryProvider.overrideWith((ref) => _TenantRepository()),
+          selectedPropertyProvider.overrideWith(_SelectedProperty.new),
+        ],
+        child: MaterialApp(
+          theme: PgTheme.build(Brightness.light),
+          home: const AddTenantScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> allocate() async {
+      await tester.ensureVisible(find.text('Room / Bed'));
+      await tester.tap(find.text('Room / Bed'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Room 101'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bed A'));
+      await tester.pumpAndSettle();
+    }
+
+    await allocate();
+    await tester.tap(find.text('Payment\nDetails'));
+    await tester.pumpAndSettle();
+    final rent = find.widgetWithText(TextFormField, 'Monthly rent');
+    expect(tester.widget<TextFormField>(rent).controller!.text, '12000.00');
+    await tester.tap(find.text('Tenant\nDetails'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Vanaliika'));
+    await tester.tap(find.text('Vanaliika'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sunshine').last);
+    await tester.pumpAndSettle();
+    await allocate();
+    await tester.tap(find.text('Payment\nDetails'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(rent).controller!.text, '14500.00');
+    expect(tester.takeException(), isNull);
+  });
 }

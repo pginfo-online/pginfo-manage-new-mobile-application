@@ -12,6 +12,7 @@ import 'package:mobile/features/authentication/presentation/login_screen.dart';
 
 const _mobile = '9876543210';
 const _phoneHint = MethodChannel('com.pginfo.manage/phone_number_hint');
+const _sms = MethodChannel('com.pginfo.manage/sms_retriever');
 const _storage = FlutterSecureStorage();
 
 class _AuthAdapter implements HttpClientAdapter {
@@ -55,8 +56,6 @@ class _AuthAdapter implements HttpClientAdapter {
         return _session(200);
       case '/auth/otp/register':
         return _session(201);
-      case '/auth/login':
-        return _session(200);
       default:
         throw StateError('Unexpected test request ${options.path}');
     }
@@ -92,6 +91,10 @@ class _AuthAdapter implements HttpClientAdapter {
 }
 
 Future<void> _openLogin(WidgetTester tester, _AuthAdapter adapter) async {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(_sms, (call) async => null);
+  addTearDown(() => messenger.setMockMethodCallHandler(_sms, null));
   FlutterSecureStorage.setMockInitialValues({});
   final api = ApiClient(_storage);
   api.dio.httpClientAdapter = adapter;
@@ -129,7 +132,6 @@ void main() {
     (tester) async {
       final adapter = _AuthAdapter();
       await _openLogin(tester, adapter);
-      await _tap(tester, 'SMS code');
       await tester.enterText(_field('Mobile number'), '+91 98765-43210');
       await _tap(tester, 'Send code');
       expect(adapter.requests.single.path, '/auth/otp/send');
@@ -177,7 +179,6 @@ void main() {
     final adapter = _AuthAdapter();
     await _openLogin(tester, adapter);
     await _tap(tester, 'New to PgInfo? Create account');
-    await _tap(tester, 'SMS code');
     await tester.enterText(_field('Your name'), 'Asha Kulkarni');
     await tester.enterText(_field('Organization name'), 'Asha Properties');
     await _tap(tester, 'Use a number from this device');
@@ -208,13 +209,11 @@ void main() {
   ) async {
     final adapter = _AuthAdapter()..throttle = true;
     await _openLogin(tester, adapter);
-    await _tap(tester, 'SMS code');
     await tester.enterText(_field('Mobile number'), _mobile);
     await _tap(tester, 'Send code');
     final button = find.widgetWithText(FilledButton, 'Try again in 90s');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
     expect(adapter.requests, hasLength(1));
-    await _tap(tester, 'Password');
   });
 
   testWidgets(
@@ -222,7 +221,6 @@ void main() {
     (tester) async {
       final adapter = _AuthAdapter()..expiresIn = 0;
       await _openLogin(tester, adapter);
-      await _tap(tester, 'SMS code');
       await tester.enterText(_field('Mobile number'), _mobile);
       await _tap(tester, 'Send code');
       expect(find.text('Code expired'), findsOneWidget);
@@ -234,22 +232,54 @@ void main() {
   );
 
   testWidgets(
-    'still signs in with email and password through the normal route',
+    'Android retrieval fills the current code and waits for verification',
     (tester) async {
       final adapter = _AuthAdapter();
       await _openLogin(tester, adapter);
-      await tester.enterText(
-        _field('Email or mobile number'),
-        'owner@example.test',
-      );
-      await tester.enterText(_field('Password'), 'ExamplePass1');
-      await _tap(tester, 'Sign in');
-      expect(adapter.requests.single.path, '/auth/login');
-      expect(adapter.requests.single.data, {
-        'email': 'owner@example.test',
-        'password': 'ExamplePass1',
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      int? listener;
+      messenger.setMockMethodCallHandler(_sms, (call) async {
+        if (call.method == 'start') listener = call.arguments as int;
+        return null;
       });
+
+      await tester.enterText(_field('Mobile number'), _mobile);
+      await _tap(tester, 'Send code');
+      expect(listener, isNotNull);
+
+      Future<void> deliver(int id, String value) async {
+        await messenger.handlePlatformMessage(
+          _sms.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('code', {'id': id, 'code': value}),
+          ),
+          null,
+        );
+        await tester.pump();
+      }
+
+      await deliver(listener! + 1, '0123');
+      expect(
+        tester.widget<TextFormField>(_field('4-digit code')).controller?.text,
+        isEmpty,
+      );
+      await deliver(listener!, '0123');
+      expect(
+        tester.widget<TextFormField>(_field('4-digit code')).controller?.text,
+        '0123',
+      );
+      expect(adapter.requests, hasLength(1));
+      await _tap(tester, 'Verify and sign in');
       expect(find.text('Signed in home'), findsOneWidget);
     },
   );
+
+  testWidgets('does not expose password authentication', (tester) async {
+    final adapter = _AuthAdapter();
+    await _openLogin(tester, adapter);
+    expect(_field('Mobile number'), findsOneWidget);
+    expect(find.text('Password'), findsNothing);
+    expect(adapter.requests, isEmpty);
+  });
 }

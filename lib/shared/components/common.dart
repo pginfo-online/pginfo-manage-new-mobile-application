@@ -12,7 +12,7 @@ class PgLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipOval(
     child: Image.asset(
-      'ui/pginfo-logo.png',
+      'assets/images/pginfo-logo.png',
       width: size,
       height: size,
       semanticLabel: 'PgInfo',
@@ -42,13 +42,12 @@ class PgHeader extends ConsumerWidget implements PreferredSizeWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final propertyHeader = title == null || showProperty;
-    final properties = propertyHeader
-        ? ref.watch(propertiesProvider).value
-        : null;
     final selected = propertyHeader
         ? ref.watch(selectedPropertyProvider)
         : null;
-    final name = properties?.where((p) => p.id == selected).firstOrNull?.name;
+    final name = selected == null
+        ? null
+        : ref.watch(dashboardPropertyNameProvider(selected)).value;
     final foreground = theme.brightness == Brightness.dark
         ? theme.colorScheme.onSurface
         : Colors.white;
@@ -57,7 +56,7 @@ class PgHeader extends ConsumerWidget implements PreferredSizeWidget {
       centerTitle: false,
       backgroundColor: theme.brightness == Brightness.dark
           ? PgTheme.darkHeader
-          : PgTheme.blue,
+          : PgTheme.brand,
       foregroundColor: foreground,
       scrolledUnderElevation: 0,
       title: propertyHeader
@@ -187,6 +186,26 @@ class PgAsync<T> extends StatelessWidget {
   );
 }
 
+class PgAddButton extends StatelessWidget {
+  const PgAddButton({super.key, required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return FloatingActionButton(
+      heroTag: null,
+      tooltip: label,
+      backgroundColor: colors.primary,
+      foregroundColor: colors.onPrimary,
+      onPressed: onPressed,
+      child: const Icon(Icons.add),
+    );
+  }
+}
+
 class SearchField extends StatelessWidget {
   const SearchField({
     super.key,
@@ -202,6 +221,8 @@ class SearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextField(
     autofocus: autofocus,
+    textInputAction: TextInputAction.search,
+    onTapOutside: (_) => FocusScope.of(context).unfocus(),
     onChanged: onChanged,
     decoration: InputDecoration(
       hintText: hint,
@@ -228,7 +249,7 @@ class MetricCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: PgTheme.blue),
+        Icon(icon, color: Theme.of(context).colorScheme.primary),
         const SizedBox(height: 10),
         Text(
           value,
@@ -249,21 +270,44 @@ class PgField extends StatelessWidget {
     this.keyboardType,
     this.validator,
     this.maxLines = 1,
+    this.autofillHints,
+    this.textCapitalization = TextCapitalization.none,
+    this.textInputAction,
+    this.icon,
+    this.prefixText,
+    this.helperText,
   });
+
   final String label;
   final TextEditingController? controller;
   final TextInputType? keyboardType;
   final String? Function(String?)? validator;
   final int maxLines;
+  final Iterable<String>? autofillHints;
+  final TextCapitalization textCapitalization;
+  final TextInputAction? textInputAction;
+  final IconData? icon;
+  final String? prefixText;
+  final String? helperText;
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: TextFormField(
       controller: controller,
       keyboardType: keyboardType,
+      autofillHints: autofillHints,
+      textCapitalization: textCapitalization,
+      textInputAction: textInputAction,
       maxLines: maxLines,
       validator: validator,
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(
+        labelText: label,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        prefixIcon: icon == null ? null : Icon(icon, size: 20),
+        prefixText: prefixText,
+        helperText: helperText,
+      ),
     ),
   );
 }

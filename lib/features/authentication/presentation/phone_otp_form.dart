@@ -30,6 +30,12 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
     'com.pginfo.manage/phone_number_hint',
   );
 
+  static const _sms = MethodChannel('com.pginfo.manage/sms_retriever');
+  static int _nextListenerId = 0;
+  int? _listenerId;
+  String? _detectedCode;
+  bool _sending = false;
+
   final _form = GlobalKey<FormState>();
   final _mobile = TextEditingController();
   final _code = TextEditingController();
@@ -62,7 +68,65 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    if (_canSuggestPhone) _sms.setMethodCallHandler(_onSms);
+  }
+
+  Future<void> _onSms(MethodCall call) async {
+    if (!mounted || call.method != 'code') return;
+    final result = call.arguments;
+    if (result is! Map || _listenerId == null || result['id'] != _listenerId) {
+      return;
+    }
+    final code = result['code'];
+    if (code is! String || !RegExp(r'^\d{4}$').hasMatch(code)) return;
+    if (_sending) {
+      _detectedCode = code;
+    } else if (!_busy &&
+        _challenge != null &&
+        _remaining(_expiresAt) > 0 &&
+        _code.text.isEmpty) {
+      _fillCode(code);
+    }
+  }
+
+  void _fillCode(String code) {
+    _code.value = TextEditingValue(
+      text: code,
+      selection: TextSelection.collapsed(offset: code.length),
+    );
+  }
+
+  Future<void> _startSmsListener() async {
+    if (!_canSuggestPhone) return;
+    final id = _listenerId = ++_nextListenerId;
+    try {
+      await _sms
+          .invokeMethod<void>('start', id)
+          .timeout(const Duration(seconds: 2));
+    } on PlatformException {
+      // The verification field also supports keyboard autofill and manual entry.
+    } on MissingPluginException {
+      // Google Play services may be unavailable.
+    } on TimeoutException {
+      // A slow device service must not prevent requesting a code.
+    }
+  }
+
+  void _stopSmsListener() {
+    final id = _listenerId;
+    _listenerId = null;
+    _detectedCode = null;
+    if (id != null) {
+      unawaited(_sms.invokeMethod<void>('stop', id).catchError((Object _) {}));
+    }
+  }
+
+  @override
   void dispose() {
+    if (_canSuggestPhone) _sms.setMethodCallHandler(null);
+    _stopSmsListener();
     _timer?.cancel();
     _mobile.dispose();
     _code.dispose();
@@ -125,9 +189,21 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
     FocusScope.of(context).unfocus();
 
     await _runRequest(() async {
-      final challenge = await ref
-          .read(authRepositoryProvider)
-          .requestOtp(mobile, widget.purpose, resend: resend);
+      _sending = true;
+      _detectedCode = null;
+      late final OtpChallenge challenge;
+      try {
+        await _startSmsListener();
+        if (!mounted) return;
+        challenge = await ref
+            .read(authRepositoryProvider)
+            .requestOtp(mobile, widget.purpose, resend: resend);
+      } catch (_) {
+        _stopSmsListener();
+        rethrow;
+      } finally {
+        _sending = false;
+      }
       if (!mounted) return;
       final now = DateTime.now();
       setState(() {
@@ -136,6 +212,10 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         _resendAt = now.add(challenge.resendAfter);
         _verifyAt = null;
         _code.clear();
+        final detectedCode = _detectedCode;
+        if (detectedCode != null && challenge.expiresIn > Duration.zero) {
+          _fillCode(detectedCode);
+        }
       });
       _updateCountdown();
     });
@@ -211,7 +291,7 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         if (verifying && (stale || failure.status == 401)) _code.clear();
         if (verifying && stale) _expiresAt = DateTime.now();
         _error = failure.status == 503 || failure.status == 502
-            ? 'SMS verification is temporarily unavailable. Try again or use a password.'
+            ? 'SMS verification is temporarily unavailable. Please try again.'
             : failure.status == 404
             ? 'No account uses this mobile number. Create an account to continue.'
             : failure.message;
@@ -232,6 +312,7 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   }
 
   void _changeNumber() {
+    _stopSmsListener();
     _timer?.cancel();
     TextInput.finishAutofillContext(shouldSave: false);
     setState(() {
@@ -261,10 +342,10 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (challenge == null) ...[
-              if (_register) ...[
-                _registrationField('Your name', _name, min: 1),
-                _registrationField('Organization name', _organization, min: 2),
-              ],
+              const Text(
+                'We’ll send an SMS code to verify your mobile number.',
+              ),
+              const SizedBox(height: 16),
               TextFormField(
                 controller: _mobile,
                 enabled: !_busy,
@@ -272,12 +353,18 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                 autofillHints: const [AutofillHints.telephoneNumber],
                 decoration: const InputDecoration(
                   labelText: 'Mobile number',
-                  hintText: '+91 or 10-digit number',
+                  prefixText: '+91  ',
+                  hintText: '10-digit mobile number',
                 ),
                 validator: (value) => normalizeIndianPhone(value ?? '') == null
                     ? 'Enter a valid 10-digit Indian mobile number'
                     : null,
               ),
+              if (_register) ...[
+                const SizedBox(height: 12),
+                _registrationField('Your name', _name, min: 1),
+                _registrationField('Organization name', _organization, min: 2),
+              ],
               if (_canSuggestPhone)
                 TextButton.icon(
                   onPressed: _busy || _requestingHint
@@ -307,7 +394,10 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                   FilteringTextInputFormatter.digitsOnly,
                   LengthLimitingTextInputFormatter(4),
                 ],
-                decoration: const InputDecoration(labelText: '4-digit code'),
+                decoration: const InputDecoration(
+                  labelText: '4-digit code',
+                  prefixIcon: Icon(Icons.sms_outlined),
+                ),
                 validator: (value) =>
                     (value?.length ?? 0) == 4 ? null : 'Enter the 4-digit code',
                 onFieldSubmitted: (_) => _verifyCode(),

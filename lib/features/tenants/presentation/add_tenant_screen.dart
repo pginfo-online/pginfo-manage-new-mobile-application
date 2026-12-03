@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 
 import '../../../app/di/providers.dart';
 import '../../../core/design_system/theme.dart';
@@ -45,7 +46,10 @@ class _OpeningEntry {
 class _AddTenantState extends ConsumerState<AddTenantScreen>
     with SingleTickerProviderStateMixin {
   late final tabs = TabController(length: 3, vsync: this);
-  final sections = List.generate(3, (_) => GlobalKey());
+  final forms = List.generate(3, (_) => GlobalKey<FormState>());
+  final checked = List.filled(3, false);
+  String? saveError;
+  String? suggestedRent;
   static const frequencies = {
     '1': 'Monthly',
     '3': 'Quarterly',
@@ -57,16 +61,36 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
   String frequency = '1';
   bool includeOpeningRent = true;
 
-  void showSection(int index) {
-    tabs.animateTo(index);
-    final section = sections[index].currentContext;
-    if (section != null) {
-      Scrollable.ensureVisible(
-        section,
-        duration: const Duration(milliseconds: 320),
-        curve: Curves.easeOut,
-      );
+  void showSection(int index) => tabs.animateTo(
+    index,
+    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : null,
+  );
+
+  void _onTabChanged() {
+    if (tabs.previousIndex != tabs.index && tabs.indexIsChanging) {
+      FocusScope.of(context).unfocus();
     }
+    setState(() {});
+  }
+
+  bool _validate(int index) {
+    checked[index] = true;
+    final invalid = forms[index].currentState!.validateGranularly();
+    if (invalid.isEmpty) return true;
+    showSection(index);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final field = invalid.first;
+      if (mounted && field.mounted && tabs.index == index) {
+        Scrollable.ensureVisible(field.context, alignment: .15);
+      }
+    });
+    setState(() {});
+    return false;
+  }
+
+  String? _optionalPhone(String? value) {
+    final number = value?.trim() ?? '';
+    return number.isEmpty ? null : mobileValidator(number);
   }
 
   final first = TextEditingController(),
@@ -92,6 +116,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
   @override
   void initState() {
     super.initState();
+    tabs.addListener(_onTabChanged);
     propertyId = ref.read(selectedPropertyProvider);
     roomId = widget.initialRoomId;
     bedId = widget.initialBedId;
@@ -109,14 +134,9 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
         propertyId = room.property?.id ?? propertyId;
         if (!room.canAssignTenant ||
             (bedId != null && (bed == null || !room.canAssignBed(bed)))) {
-          roomId = null;
-          bedId = null;
+          _setAllocation(null, null);
         } else {
-          allocationLabel =
-              'Room ${room.roomNumber}${bed == null ? '' : ' · Bed ${bed.bedNumber}'}';
-          if (rent.text.isEmpty) {
-            rent.text = (room.rentAmount / 100).toStringAsFixed(2);
-          }
+          _setAllocation(room, bed);
         }
       });
       if (roomId == null) {
@@ -127,10 +147,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
       }
     } catch (error) {
       if (!mounted || roomId != id) return;
-      setState(() {
-        roomId = null;
-        bedId = null;
-      });
+      setState(() => _setAllocation(null, null));
       showError(context, error);
     } finally {
       if (mounted) setState(() => resolvingRoom = false);
@@ -139,6 +156,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
 
   @override
   void dispose() {
+    tabs.removeListener(_onTabChanged);
     tabs.dispose();
     for (final c in [
       first,
@@ -160,16 +178,45 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
     super.dispose();
   }
 
-  String date(DateTime? value) => value == null
-      ? 'Select date'
-      : '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
+  String date(DateTime? value) =>
+      value == null ? 'Select date' : DateFormat.yMMMd().format(value);
   String iso(DateTime value) => value.toIso8601String().substring(0, 10);
-  Future<DateTime?> pickDate(DateTime? initial) => showDatePicker(
-    context: context,
-    initialDate: initial ?? DateTime.now(),
-    firstDate: DateTime(2020),
-    lastDate: DateTime(2100),
-  );
+
+  Future<DateTime?> pickDate(
+    DateTime? initial, {
+    BuildContext? dialogContext,
+    DateTime? firstDate,
+    DateTime? last,
+  }) {
+    final earliest = firstDate ?? DateTime(2020);
+    final latest = last ?? DateTime(2100);
+    final value = DateUtils.dateOnly(initial ?? DateTime.now());
+    return showDatePicker(
+      context: dialogContext ?? context,
+      initialDate: value.isBefore(earliest)
+          ? earliest
+          : value.isAfter(latest)
+          ? latest
+          : value,
+      firstDate: earliest,
+      lastDate: latest,
+    );
+  }
+
+  void _setAllocation(Room? room, Bed? bed) {
+    final nextRent = room == null
+        ? null
+        : (room.rentAmount / 100).toStringAsFixed(2);
+    if (rent.text.isEmpty || rent.text == suggestedRent) {
+      rent.text = nextRent ?? '';
+    }
+    suggestedRent = nextRent;
+    roomId = room?.id;
+    bedId = bed?.id;
+    allocationLabel = room == null
+        ? null
+        : 'Room ${room.roomNumber}${bed == null ? '' : ' · Bed ${bed.bedNumber}'}';
+  }
 
   Future<void> selectRoom() async {
     final property = propertyId;
@@ -180,100 +227,103 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
     var search = '';
     var page = 1;
     Timer? debounce;
-    await showModalBottomSheet<void>(
+    FocusScope.of(context).unfocus();
+    final allocation = await showModalBottomSheet<(Room, Bed?)>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheet) => SafeArea(
-          child: FractionallySizedBox(
-            heightFactor: .75,
-            child: Column(
-              children: [
-                const ListTile(title: Text('Select a room and bed')),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'Search by room number',
-                    ),
-                    onChanged: (value) {
-                      debounce?.cancel();
-                      debounce = Timer(const Duration(milliseconds: 300), () {
-                        if (sheetContext.mounted) {
-                          setSheet(() {
-                            search = value.trim();
-                            page = 1;
-                          });
-                        }
-                      });
-                    },
-                  ),
-                ),
-                Expanded(
-                  child: Consumer(
-                    builder: (context, sheetRef, _) => PgAsync(
-                      value: sheetRef.watch(
-                        allocationRoomsProvider((property, search, page)),
-                      ),
-                      placeholder: const TenantSkeleton(
-                        TenantPlaceholder.fields,
-                      ),
-                      retry: () => sheetRef.invalidate(
-                        allocationRoomsProvider((property, search, page)),
-                      ),
-                      data: (rooms) {
-                        return ListView(
-                          children: [
-                            AllocationPages(
-                              page: page,
-                              count: rooms.length,
-                              onPage: (value) => setSheet(() => page = value),
-                            ),
-                            if (rooms.isEmpty)
-                              const Center(
-                                child: Text('No rooms match your search.'),
-                              ),
-                            for (final room in rooms)
-                              ExpansionTile(
-                                title: Text('Room ${room.roomNumber}'),
-                                subtitle: Text(
-                                  '${room.beds.where(room.canAssignBed).length} available beds',
-                                ),
-                                children: [
-                                  for (final bed in room.beds)
-                                    _bedTile(sheetContext, room, bed),
-                                  if (room.beds.isEmpty && room.acceptsRent)
-                                    ListTile(
-                                      title: const Text(
-                                        'Select room without a bed',
-                                      ),
-                                      onTap: () {
-                                        setState(() {
-                                          roomId = room.id;
-                                          bedId = null;
-                                          allocationLabel =
-                                              'Room ${room.roomNumber}';
-                                        });
-                                        Navigator.pop(sheetContext);
-                                      },
-                                    ),
-                                ],
-                              ),
-                          ],
-                        );
+        builder: (sheetContext, setSheet) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+          ),
+          child: SafeArea(
+            child: FractionallySizedBox(
+              heightFactor: .75,
+              child: Column(
+                children: [
+                  const ListTile(title: Text('Select a room and bed')),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: SearchField(
+                      hint: 'Search by room number',
+                      onChanged: (value) {
+                        debounce?.cancel();
+                        debounce = Timer(const Duration(milliseconds: 300), () {
+                          if (sheetContext.mounted) {
+                            setSheet(() {
+                              search = value.trim();
+                              page = 1;
+                            });
+                          }
+                        });
                       },
                     ),
                   ),
-                ),
-              ],
+                  Expanded(
+                    child: Consumer(
+                      builder: (context, sheetRef, _) => PgAsync(
+                        value: sheetRef.watch(
+                          allocationRoomsProvider((property, search, page)),
+                        ),
+                        placeholder: const TenantSkeleton(
+                          TenantPlaceholder.fields,
+                        ),
+                        retry: () => sheetRef.invalidate(
+                          allocationRoomsProvider((property, search, page)),
+                        ),
+                        data: (rooms) {
+                          return ListView(
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            children: [
+                              AllocationPages(
+                                page: page,
+                                count: rooms.length,
+                                onPage: (value) => setSheet(() => page = value),
+                              ),
+                              if (rooms.isEmpty)
+                                const Center(
+                                  child: Text('No rooms match your search.'),
+                                ),
+                              for (final room in rooms)
+                                ExpansionTile(
+                                  title: Text('Room ${room.roomNumber}'),
+                                  subtitle: Text(
+                                    '${room.beds.where(room.canAssignBed).length} available beds',
+                                  ),
+                                  children: [
+                                    for (final bed in room.beds)
+                                      _bedTile(sheetContext, room, bed),
+                                    if (room.beds.isEmpty && room.acceptsRent)
+                                      ListTile(
+                                        title: const Text(
+                                          'Select room without a bed',
+                                        ),
+                                        onTap: () => Navigator.pop(
+                                          sheetContext,
+                                          (room, null),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
     debounce?.cancel();
+    if (allocation != null && mounted && propertyId == property) {
+      setState(() => _setAllocation(allocation.$1, allocation.$2));
+    }
   }
 
   Widget _bedTile(BuildContext sheetContext, Room room, Bed bed) {
@@ -297,20 +347,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
             ? 'Unavailable'
             : bed.status.toLowerCase().replaceAll('_', ' '),
       ),
-      onTap: !vacant
-          ? null
-          : () {
-              setState(() {
-                roomId = room.id;
-                bedId = bed.id;
-                if (rent.text.isEmpty) {
-                  rent.text = (room.rentAmount / 100).toStringAsFixed(2);
-                }
-                allocationLabel =
-                    'Room ${room.roomNumber} · Bed ${bed.bedNumber}';
-              });
-              Navigator.pop(sheetContext);
-            },
+      onTap: vacant ? () => Navigator.pop(sheetContext, (room, bed)) : null,
     );
   }
 
@@ -329,198 +366,174 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
     );
     var type = existing?.type ?? 'OTHER';
     var mode = existing?.collectionMode ?? 'OTHER';
-    var due = existing?.dueDate ?? DateTime.now();
+    var due = existing?.dueDate ?? DateUtils.dateOnly(DateTime.now());
     DateTime? end = existing?.dueEndDate;
     var attachments = <XFile>[...?existing?.attachments];
+    Future<void>? sheetClosed;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            8,
-            20,
-            MediaQuery.viewInsetsOf(sheetContext).bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  collection ? 'Edit Collection' : 'Edit Due',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 12),
-                if (collection)
-                  _dropdown('Collection mode', mode, const {
-                    'CASH': 'Cash',
-                    'UPI': 'UPI',
-                    'BANK_TRANSFER': 'Bank transfer',
-                    'CHEQUE': 'Cheque',
-                    'OTHER': 'Other',
-                  }, (value) => setSheet(() => mode = value))
-                else
-                  _dropdown('Due type', type, const {
-                    'RENT': 'Rent',
-                    'ELECTRICITY': 'Electricity',
-                    'WATER': 'Water',
-                    'MAINTENANCE': 'Maintenance',
-                    'LATE_FEE': 'Late fee',
-                    'OTHER': 'Other',
-                  }, (value) => setSheet(() => type = value)),
-                PgField(
-                  collection ? 'Collection Amount (₹)' : 'Due Amount (₹)',
-                  controller: amount,
-                  keyboardType: TextInputType.number,
-                ),
-                ListTile(
-                  title: Text(collection ? 'Collection Date' : 'Due Date'),
-                  subtitle: Text(date(due)),
-                  onTap: () async {
-                    final next = await pickDate(due);
-                    if (next != null) setSheet(() => due = next);
-                  },
-                ),
-                if (!collection)
-                  ListTile(
-                    title: const Text('Due End Date'),
-                    subtitle: Text(date(end)),
-                    onTap: () async {
-                      final next = await pickDate(end);
-                      if (next != null) setSheet(() => end = next);
-                    },
+      builder: (sheetContext) {
+        sheetClosed = ModalRoute.of(sheetContext)?.completed;
+        return StatefulBuilder(
+          builder: (sheetContext, setSheet) => Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              8,
+              20,
+              MediaQuery.viewInsetsOf(sheetContext).bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    existing == null
+                        ? (collection ? 'Add collection' : 'Add due')
+                        : (collection ? 'Edit collection' : 'Edit due'),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                if (!collection)
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final files = await ImagePicker().pickMultiImage(
-                        imageQuality: 85,
-                        maxWidth: 2400,
-                      );
-                      if (files.isNotEmpty) {
-                        setSheet(() => attachments = files.take(5).toList());
-                      }
-                    },
-                    icon: const Icon(Icons.attach_file),
-                    label: Text(
-                      attachments.isEmpty
-                          ? 'Upload Attachments'
-                          : '${attachments.length} attachment(s) selected',
+                  const SizedBox(height: 12),
+                  if (collection)
+                    _dropdown('Collection mode', mode, const {
+                      'CASH': 'Cash',
+                      'UPI': 'UPI',
+                      'BANK_TRANSFER': 'Bank transfer',
+                      'CHEQUE': 'Cheque',
+                      'OTHER': 'Other',
+                    }, (value) => setSheet(() => mode = value))
+                  else
+                    _dropdown('Due type', type, const {
+                      'RENT': 'Rent',
+                      'ELECTRICITY': 'Electricity',
+                      'WATER': 'Water',
+                      'MAINTENANCE': 'Maintenance',
+                      'LATE_FEE': 'Late fee',
+                      'OTHER': 'Other',
+                    }, (value) => setSheet(() => type = value)),
+                  PgField(
+                    collection ? 'Collection Amount (₹)' : 'Due Amount (₹)',
+                    controller: amount,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
                     ),
                   ),
-                PgField('Description', controller: description, maxLines: 2),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () {
-                      final value = tryParseRupees(amount.text);
-                      if (value == null || value <= 0) {
-                        showError(sheetContext, 'Enter a positive amount');
-                        return;
-                      }
-                      if (!collection && end != null && end!.isBefore(due)) {
-                        showError(
-                          sheetContext,
-                          'Due end date must be on or after the due date',
-                        );
-                        return;
-                      }
-                      final next = _OpeningEntry(
-                        type: type,
-                        collectionMode: mode,
-                        amount: collection ? 0 : value,
-                        collectedAmount: collection ? value : 0,
-                        dueDate: due,
-                        dueEndDate: end,
-                        attachments: attachments,
-                        description: description.text.trim(),
+                  ListTile(
+                    title: Text(collection ? 'Collection Date' : 'Due Date'),
+                    subtitle: Text(date(due)),
+                    onTap: () async {
+                      final next = await pickDate(
+                        due,
+                        dialogContext: sheetContext,
+                        last: end,
                       );
-                      setState(() {
-                        if (existing != null) {
-                          entries[entries.indexOf(existing)] = next;
-                        } else {
-                          entries.add(next);
-                        }
-                      });
-                      Navigator.pop(sheetContext);
+                      if (next != null && sheetContext.mounted) {
+                        setSheet(() => due = next);
+                      }
                     },
-                    child: const Text('Save'),
                   ),
-                ),
-              ],
+                  if (!collection)
+                    ListTile(
+                      title: const Text('Due End Date'),
+                      subtitle: Text(date(end)),
+                      onTap: () async {
+                        final next = await pickDate(
+                          end,
+                          dialogContext: sheetContext,
+                          firstDate: due,
+                        );
+                        if (next != null && sheetContext.mounted) {
+                          setSheet(() => end = next);
+                        }
+                      },
+                    ),
+                  if (!collection)
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final files = await ImagePicker().pickMultiImage(
+                          imageQuality: 85,
+                          maxWidth: 2400,
+                        );
+                        if (files.isNotEmpty && sheetContext.mounted) {
+                          setSheet(() => attachments = files.take(5).toList());
+                        }
+                      },
+                      icon: const Icon(Icons.attach_file),
+                      label: Text(
+                        attachments.isEmpty
+                            ? 'Upload Attachments'
+                            : '${attachments.length} attachment(s) selected',
+                      ),
+                    ),
+                  PgField('Description', controller: description, maxLines: 2),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () {
+                        final value = tryParseRupees(amount.text);
+                        if (value == null || value <= 0) {
+                          showError(sheetContext, 'Enter a positive amount');
+                          return;
+                        }
+                        if (!collection && end != null && end!.isBefore(due)) {
+                          showError(
+                            sheetContext,
+                            'Due end date must be on or after the due date',
+                          );
+                          return;
+                        }
+                        final next = _OpeningEntry(
+                          type: type,
+                          collectionMode: mode,
+                          amount: collection ? 0 : value,
+                          collectedAmount: collection ? value : 0,
+                          dueDate: due,
+                          dueEndDate: end,
+                          attachments: attachments,
+                          description: description.text.trim(),
+                        );
+                        setState(() {
+                          if (existing != null) {
+                            entries[entries.indexOf(existing)] = next;
+                          } else {
+                            entries.add(next);
+                          }
+                        });
+                        Navigator.pop(sheetContext);
+                      },
+                      child: const Text('Save'),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
+    await sheetClosed;
     amount.dispose();
     description.dispose();
   }
 
   Future<void> save() async {
     if (busy || resolvingRoom) return;
-    final property = propertyId;
-    if (property == null ||
-        ref.read(propertiesProvider).value?.any((p) => p.id == property) !=
-            true) {
-      showSection(0);
-      showError(context, 'Select a property');
-      return;
+    for (var index = 0; index < forms.length; index++) {
+      if (!_validate(index)) return;
     }
-    if (first.text.trim().isEmpty ||
-        mobileValidator(phone.text.trim()) != null) {
-      showSection(0);
-      showError(context, 'Enter a name and valid phone number');
-      return;
-    }
-    if (parentPhone.text.trim().isNotEmpty &&
-        mobileValidator(parentPhone.text.trim()) != null) {
-      showSection(0);
-      showError(context, 'Enter a valid parent phone number');
-      return;
-    }
-    if (alternate.text.trim().isNotEmpty &&
-        mobileValidator(alternate.text.trim()) != null) {
-      showSection(0);
-      showError(context, 'Enter a valid alternate phone number');
-      return;
-    }
-    if ((tryParseRupees(rent.text) ?? 0) <= 0 ||
-        (tryParseRupees(deposit.text) ?? -1) < 0) {
-      showSection(1);
-      showError(context, 'Enter a valid rent and deposit');
-      return;
-    }
-    if (parseRupees(rent.text) * int.parse(frequency) > 2147483647) {
-      showSection(1);
-      showError(context, 'The rent for one billing period is too large');
-      return;
-    }
-    final day = int.tryParse(dueDay.text),
-        lock = int.tryParse(lockMonths.text),
-        notice = int.tryParse(noticeDays.text),
-        agreement = int.tryParse(agreementMonths.text);
-    if (day == null ||
-        day < 1 ||
-        day > 28 ||
-        lock == null ||
-        lock < 0 ||
-        notice == null ||
-        notice < 0 ||
-        notice > 365 ||
-        agreement == null ||
-        agreement < 1 ||
-        agreement > 120 ||
-        (moveOut != null && moveOut!.isBefore(moveIn))) {
-      showSection(1);
-      showError(context, 'Check the stay dates and periods');
-      return;
-    }
-    setState(() => busy = true);
+    FocusScope.of(context).unfocus();
+    final property = propertyId!;
+    final day = int.parse(dueDay.text.trim());
+    final lock = int.parse(lockMonths.text.trim());
+    final notice = int.parse(noticeDays.text.trim());
+    final agreement = int.parse(agreementMonths.text.trim());
+    setState(() {
+      busy = true;
+      saveError = null;
+    });
     try {
       final repository = ref.read(operationsViewModelProvider);
       final balances = await Future.wait(
@@ -596,9 +609,16 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
       ref.invalidate(residentsProvider);
       ref.invalidate(roomsProvider);
       refreshMoney(ref);
-      if (mounted) context.pop();
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/people');
+      }
     } catch (error) {
-      if (mounted) showError(context, error);
+      if (mounted) {
+        setState(() => saveError = error.toString());
+        showError(context, error);
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -607,441 +627,573 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
   @override
   Widget build(BuildContext context) {
     final properties = ref.watch(propertiesProvider);
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: PgTheme.subtleHeaderBg(context),
-        foregroundColor: Theme.of(context).colorScheme.onSurface,
-        title: const Text('Add Tenant'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(64),
-          child: ColoredBox(
-            color: Theme.of(context).colorScheme.surface,
-            child: TabBar(
-              dividerHeight: 0,
-              controller: tabs,
-              onTap: showSection,
-              tabs: const [
-                Tab(
-                  child: Text('Tenant\nDetails', textAlign: TextAlign.center),
-                ),
-                Tab(child: Text('Stay\nDetails', textAlign: TextAlign.center)),
-                Tab(
-                  child: Text('Payment\nDetails', textAlign: TextAlign.center),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: AbsorbPointer(
-              absorbing: busy,
-              child: SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Column(
-                      key: sections[0],
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            'Tenant details',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              children: [
-                                PgField('Name', controller: first),
-                                PgField('Last Name', controller: last),
-                                PgField(
-                                  'Phone Number',
-                                  controller: phone,
-                                  keyboardType: TextInputType.phone,
-                                ),
-                                PgField(
-                                  'Alternate Phone Number',
-                                  controller: alternate,
-                                  keyboardType: TextInputType.phone,
-                                ),
-                                PgField('Parent name', controller: parentName),
-                                PgField(
-                                  'Parent phone',
-                                  controller: parentPhone,
-                                  keyboardType: TextInputType.phone,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        SwitchListTile(
-                          value: whatsapp,
-                          onChanged: (v) => setState(() => whatsapp = v),
-                          title: const Text('Send WhatsApp Reminder'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        if (properties.isLoading)
-                          const TenantSkeleton(TenantPlaceholder.fields),
-                        if (properties.hasError)
-                          TextButton(
-                            onPressed: () => ref.invalidate(propertiesProvider),
-                            child: const Text('Retry loading properties'),
-                          ),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              children: [
-                                if (properties.asData != null)
-                                  DropdownButtonFormField<String>(
-                                    initialValue:
-                                        properties.asData!.value.any(
-                                          (p) => p.id == propertyId,
-                                        )
-                                        ? propertyId
-                                        : null,
-                                    isExpanded: true,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Property',
-                                    ),
-                                    items: [
-                                      for (final p in properties.asData!.value)
-                                        DropdownMenuItem(
-                                          value: p.id,
-                                          child: Text(p.name),
-                                        ),
-                                    ],
-                                    onChanged: (id) {
-                                      setState(() {
-                                        propertyId = id;
-                                        allocationLabel = null;
-                                        roomId = null;
-                                        bedId = null;
-                                      });
-                                    },
-                                  ),
-                                const SizedBox(height: 12),
-                                ListTile(
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: BorderSide(
-                                      color: Theme.of(context).dividerColor,
-                                    ),
-                                  ),
-                                  title: const Text('Room / Bed'),
-                                  subtitle: Text(
-                                    allocationLabel ??
-                                        (roomId == null
-                                            ? 'Select a room and bed'
-                                            : 'Room selected'),
-                                  ),
-                                  trailing: const Icon(
-                                    Icons.keyboard_arrow_down,
-                                  ),
-                                  enabled: propertyId != null,
-                                  onTap: selectRoom,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+    final colors = Theme.of(context).colorScheme;
+    final index = tabs.index;
+    final sections = [
+      _tenantDetails(properties),
+      _stayDetails(),
+      _paymentDetails(),
+    ];
+
+    return PopScope(
+      canPop: !busy,
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: PgTheme.subtleHeaderBg(context),
+          foregroundColor: colors.onSurface,
+          title: const Text('Add Tenant'),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(64),
+            child: ColoredBox(
+              color: colors.surface,
+              child: IgnorePointer(
+                ignoring: busy,
+                child: TabBar(
+                  controller: tabs,
+                  labelColor: colors.primary,
+                  unselectedLabelColor: colors.onSurfaceVariant,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicatorWeight: 3,
+                  tabs: const [
+                    Tab(
+                      height: 64,
+                      child: Text(
+                        'Tenant\nDetails',
+                        textAlign: TextAlign.center,
+                      ),
                     ),
-                    Column(
-                      key: sections[1],
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            'Stay details',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              children: [
-                                _dropdown('Stay Type', stayType, const {
-                                  'LONG_TERM': 'Long-Term',
-                                  'SHORT_TERM': 'Short-Term',
-                                }, (v) => setState(() => stayType = v)),
-                                ListTile(
-                                  title: const Text('Move-in Date'),
-                                  subtitle: Text(date(moveIn)),
-                                  trailing: const Icon(Icons.calendar_month),
-                                  onTap: () async {
-                                    final d = await pickDate(moveIn);
-                                    if (d != null && mounted) {
-                                      setState(() => moveIn = d);
-                                    }
-                                  },
-                                ),
-                                ListTile(
-                                  title: const Text('Move-out Date'),
-                                  subtitle: Text(date(moveOut)),
-                                  trailing: const Icon(Icons.calendar_month),
-                                  onTap: () async {
-                                    final d = await pickDate(moveOut);
-                                    if (d != null && mounted) {
-                                      setState(() => moveOut = d);
-                                    }
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              children: [
-                                PgField(
-                                  'Lock-in Period (months)',
-                                  controller: lockMonths,
-                                  keyboardType: TextInputType.number,
-                                ),
-                                PgField(
-                                  'Notice Period (days)',
-                                  controller: noticeDays,
-                                  keyboardType: TextInputType.number,
-                                ),
-                                PgField(
-                                  'Agreement Period (months)',
-                                  controller: agreementMonths,
-                                  keyboardType: TextInputType.number,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              children: [
-                                PgField(
-                                  'Rent Due Date (1–28)',
-                                  controller: dueDay,
-                                  keyboardType: TextInputType.number,
-                                ),
-                                _dropdown(
-                                  'Rental frequency',
-                                  frequency,
-                                  frequencies,
-                                  (value) => setState(() => frequency = value),
-                                ),
-                                PgField(
-                                  'Fixed rent per month (₹)',
-                                  controller: rent,
-                                  keyboardType: TextInputType.number,
-                                ),
-                                PgField(
-                                  'Security Deposit (₹)',
-                                  controller: deposit,
-                                  keyboardType: TextInputType.number,
-                                ),
-                                _dropdown('Tenant Type', tenantType, const {
-                                  'STUDENT': 'Student',
-                                  'PROFESSIONAL': 'Professional',
-                                  'BACHELOR': 'Bachelor',
-                                  'FAMILY': 'Family',
-                                  'COUPLE': 'Couple',
-                                  'STAFF': 'Staff',
-                                  'OTHER': 'Others',
-                                }, (v) => setState(() => tenantType = v)),
-                                PgField(
-                                  'Remarks',
-                                  controller: remarks,
-                                  maxLines: 3,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                    Tab(
+                      height: 64,
+                      child: Text('Stay\nDetails', textAlign: TextAlign.center),
                     ),
-                    Column(
-                      key: sections[2],
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            'Payment details',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                        Text(
-                          'Opening balance',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Add existing dues and collections for this tenant.',
-                        ),
-                        const SizedBox(height: 16),
-                        ListenableBuilder(
-                          listenable: Listenable.merge([rent, deposit, dueDay]),
-                          builder: (context, _) {
-                            final rentAmount =
-                                (tryParseRupees(rent.text) ?? 0) *
-                                int.parse(frequency);
-                            final depositAmount =
-                                tryParseRupees(deposit.text) ?? 0;
-                            final billingDay = (int.tryParse(dueDay.text) ?? 1)
-                                .clamp(1, 28);
-                            final firstRentDue = DateTime(
-                              moveIn.year,
-                              moveIn.month,
-                              billingDay > moveIn.day ? billingDay : moveIn.day,
-                            );
-                            return Column(
-                              children: [
-                                if (rentAmount > 0)
-                                  _automaticDue(
-                                    'Opening rent',
-                                    rentAmount,
-                                    firstRentDue,
-                                    includeOpeningRent
-                                        ? () => setState(
-                                            () => includeOpeningRent = false,
-                                          )
-                                        : null,
-                                    restore: includeOpeningRent
-                                        ? null
-                                        : () => setState(
-                                            () => includeOpeningRent = true,
-                                          ),
-                                  ),
-                                if (depositAmount > 0)
-                                  _automaticDue(
-                                    'Security deposit',
-                                    depositAmount,
-                                    moveIn,
-                                    () => deposit.text = '0',
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: entries.length >= 20
-                                    ? null
-                                    : () => editOpening(),
-                                icon: const Icon(Icons.add),
-                                label: const Text('Add Due'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: entries.length >= 20
-                                    ? null
-                                    : () => editOpening(collection: true),
-                                icon: const Icon(Icons.add),
-                                label: const Text('Add Collection'),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        for (final e in entries)
-                          Dismissible(
-                            key: ObjectKey(e),
-                            direction: DismissDirection.startToEnd,
-                            background: const ColoredBox(
-                              color: Colors.red,
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: EdgeInsets.all(16),
-                                  child: Icon(
-                                    Icons.delete,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            onDismissed: (_) =>
-                                setState(() => entries.remove(e)),
-                            child: Card(
-                              child: ListTile(
-                                title: Text(
-                                  e.amount > 0
-                                      ? 'Due · ${rupees(e.amount)}'
-                                      : 'Collection · ${rupees(e.collectedAmount)}',
-                                ),
-                                subtitle: Text(
-                                  '${date(e.dueDate)}${e.description.isEmpty ? '' : ' · ${e.description}'}',
-                                ),
-                                trailing: PopupMenuButton<String>(
-                                  tooltip: 'Payment entry actions',
-                                  onSelected: (action) {
-                                    if (action == 'edit') {
-                                      editOpening(
-                                        existing: e,
-                                        collection: e.amount == 0,
-                                      );
-                                    } else {
-                                      setState(() => entries.remove(e));
-                                    }
-                                  },
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(
-                                      value: 'edit',
-                                      child: Text('Edit'),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'delete',
-                                      child: Text('Delete'),
-                                    ),
-                                  ],
-                                ),
-                                onTap: () => editOpening(
-                                  existing: e,
-                                  collection: e.amount == 0,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+                    Tab(
+                      height: 64,
+                      child: Text(
+                        'Payment\nDetails',
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
           ),
-          SafeArea(
+        ),
+        body: AbsorbPointer(
+          absorbing: busy,
+          child: IndexedStack(
+            sizing: StackFit.expand,
+            index: index,
+            children: [
+              for (var i = 0; i < sections.length; i++)
+                ExcludeFocus(
+                  excluding: i != index || busy,
+                  child: TickerMode(
+                    enabled: i == index,
+                    child: SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 640),
+                          child: Form(
+                            key: forms[i],
+                            autovalidateMode: checked[i]
+                                ? AutovalidateMode.always
+                                : AutovalidateMode.disabled,
+                            child: sections[i],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(top: BorderSide(color: colors.outlineVariant)),
+          ),
+          child: SafeArea(
             top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: busy ? null : save,
-                  child: Text(busy ? 'Saving…' : 'Add Tenant'),
+            minimum: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Align(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 52),
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                    ),
+                    iconAlignment: IconAlignment.end,
+                    onPressed: busy || resolvingRoom
+                        ? null
+                        : () {
+                            if (index == 2) {
+                              save();
+                            } else if (_validate(index)) {
+                              showSection(index + 1);
+                            }
+                          },
+                    icon: busy
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.arrow_forward_rounded, size: 20),
+                    label: Text(
+                      busy
+                          ? 'Saving…'
+                          : index == 2
+                          ? 'Add Tenant'
+                          : 'Continue',
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tenantDetails(AsyncValue<List<Property>> properties) {
+    final options = properties.value ?? const <Property>[];
+    final selected = options.any((p) => p.id == propertyId) ? propertyId : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        _group('Contact information', Icons.person_outline_rounded, [
+          AutofillGroup(
+            child: Column(
+              children: [
+                PgField(
+                  'First name',
+                  controller: first,
+                  icon: Icons.person_outline_rounded,
+                  autofillHints: const [AutofillHints.givenName],
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  validator: (value) =>
+                      requiredText(value) == null ? null : 'Enter a first name',
+                ),
+                PgField(
+                  'Last name (optional)',
+                  controller: last,
+                  autofillHints: const [AutofillHints.familyName],
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                ),
+                PgField(
+                  'Mobile number',
+                  controller: phone,
+                  icon: Icons.phone_outlined,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.telephoneNumberNational],
+                  validator: (value) => mobileValidator(value?.trim()),
+                ),
+                PgField(
+                  'Alternate phone (optional)',
+                  controller: alternate,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.done,
+                  validator: _optionalPhone,
+                ),
+              ],
+            ),
+          ),
+          SwitchListTile(
+            value: whatsapp,
+            onChanged: (value) => setState(() => whatsapp = value),
+            title: const Text('WhatsApp rent reminders'),
+            contentPadding: EdgeInsets.zero,
+          ),
+        ]),
+        _group('Property and room', Icons.apartment_rounded, [
+          DropdownButtonFormField<String>(
+            key: ValueKey(selected),
+            initialValue: selected,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Property',
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+            ),
+            hint: Text(
+              properties.isLoading ? 'Loading properties…' : 'Select property',
+            ),
+            validator: (_) {
+              if (properties.isLoading) return 'Wait for properties to load';
+              if (properties.hasError) return 'Reload properties to continue';
+              return selected == null ? 'Select a property' : null;
+            },
+            items: [
+              for (final property in options)
+                DropdownMenuItem(
+                  value: property.id,
+                  child: Text(property.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: resolvingRoom || options.isEmpty
+                ? null
+                : (id) {
+                    if (id != propertyId) {
+                      setState(() {
+                        propertyId = id;
+                        _setAllocation(null, null);
+                      });
+                    }
+                  },
+          ),
+          if (properties.hasError)
+            TextButton(
+              onPressed: () => ref.invalidate(propertiesProvider),
+              child: const Text('Retry loading properties'),
+            ),
+          if (properties.hasValue && options.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Text('Add a property before creating a tenant.'),
+            ),
+          const SizedBox(height: 8),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Room / Bed'),
+            subtitle: Text(
+              resolvingRoom
+                  ? 'Checking availability…'
+                  : allocationLabel ?? 'Optional',
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (allocationLabel != null)
+                  IconButton(
+                    tooltip: 'Clear allocation',
+                    onPressed: () => setState(() => _setAllocation(null, null)),
+                    icon: const Icon(Icons.close, size: 20),
+                  ),
+                const Icon(Icons.keyboard_arrow_down_rounded),
+              ],
+            ),
+            enabled: selected != null && !resolvingRoom,
+            onTap: selectRoom,
+          ),
+        ]),
+        _group('Additional details', Icons.badge_outlined, [
+          _dropdown('Tenant type', tenantType, const {
+            'STUDENT': 'Student',
+            'PROFESSIONAL': 'Professional',
+            'BACHELOR': 'Bachelor',
+            'FAMILY': 'Family',
+            'COUPLE': 'Couple',
+            'STAFF': 'Staff',
+            'OTHER': 'Other',
+          }, (value) => setState(() => tenantType = value)),
+          PgField(
+            'Parent name (optional)',
+            controller: parentName,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+          ),
+          PgField(
+            'Parent phone (optional)',
+            controller: parentPhone,
+            keyboardType: TextInputType.phone,
+            textInputAction: TextInputAction.done,
+            validator: _optionalPhone,
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget _stayDetails() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 16,
+    children: [
+      _group('Stay dates', Icons.calendar_month_outlined, [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'LONG_TERM', label: Text('Long term')),
+              ButtonSegment(value: 'SHORT_TERM', label: Text('Short term')),
+            ],
+            selected: {stayType},
+            direction: MediaQuery.textScalerOf(context).scale(14) > 20
+                ? Axis.vertical
+                : Axis.horizontal,
+            showSelectedIcon: false,
+            onSelectionChanged: (value) =>
+                setState(() => stayType = value.single),
+          ),
+        ),
+        const SizedBox(height: 8),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Move-in date'),
+          subtitle: Text(date(moveIn)),
+          trailing: const Icon(Icons.calendar_today_outlined),
+          onTap: () async {
+            final next = await pickDate(moveIn, last: moveOut);
+            if (next != null && mounted) setState(() => moveIn = next);
+          },
+        ),
+        const Divider(height: 1),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Expected move-out'),
+          subtitle: Text(moveOut == null ? 'Optional' : date(moveOut)),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (moveOut != null)
+                IconButton(
+                  tooltip: 'Clear move-out date',
+                  onPressed: () => setState(() => moveOut = null),
+                  icon: const Icon(Icons.close, size: 20),
+                ),
+              const Icon(Icons.calendar_today_outlined),
+            ],
+          ),
+          onTap: () async {
+            final next = await pickDate(moveOut, firstDate: moveIn);
+            if (next != null && mounted) setState(() => moveOut = next);
+          },
+        ),
+      ]),
+      _group('Agreement terms', Icons.description_outlined, [
+        _periodField('Lock-in period (months)', lockMonths, 0, 120),
+        _periodField('Notice period (days)', noticeDays, 0, 365),
+        _periodField('Agreement period (months)', agreementMonths, 1, 120),
+        PgField(
+          'Remarks (optional)',
+          controller: remarks,
+          maxLines: 3,
+          textCapitalization: TextCapitalization.sentences,
+        ),
+      ]),
+    ],
+  );
+
+  Widget _paymentDetails() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 16,
+    children: [
+      _group('Rent and deposit', Icons.payments_outlined, [
+        PgField(
+          'Monthly rent',
+          controller: rent,
+          prefixText: '₹ ',
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.next,
+          validator: (value) {
+            final amount = tryParseRupees(value ?? '');
+            if (amount == null || amount <= 0) {
+              return 'Enter a positive rent amount';
+            }
+            return amount * int.parse(frequency) > 2147483647
+                ? 'Rent for one billing period is too large'
+                : null;
+          },
+        ),
+        PgField(
+          'Security deposit',
+          controller: deposit,
+          prefixText: '₹ ',
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.next,
+          validator: (value) => tryParseRupees(value ?? '') == null
+              ? 'Enter a valid deposit or 0'
+              : null,
+        ),
+        _dropdown(
+          'Rental frequency',
+          frequency,
+          frequencies,
+          (value) => setState(() => frequency = value),
+        ),
+        _periodField('Rent due day (1–28)', dueDay, 1, 28),
+      ]),
+      _group('Opening balance', Icons.receipt_long_outlined, [
+        const Text('Add existing dues and collections for this tenant.'),
+        const SizedBox(height: 12),
+        ListenableBuilder(
+          listenable: Listenable.merge([rent, deposit, dueDay]),
+          builder: (context, _) {
+            final rentAmount =
+                (tryParseRupees(rent.text) ?? 0) * int.parse(frequency);
+            final depositAmount = tryParseRupees(deposit.text) ?? 0;
+            final billingDay = (int.tryParse(dueDay.text) ?? 1).clamp(1, 28);
+            final firstRentDue = DateTime(
+              moveIn.year,
+              moveIn.month,
+              billingDay > moveIn.day ? billingDay : moveIn.day,
+            );
+            return Column(
+              children: [
+                if (rentAmount > 0)
+                  _automaticDue(
+                    'Opening rent',
+                    rentAmount,
+                    firstRentDue,
+                    includeOpeningRent
+                        ? () => setState(() => includeOpeningRent = false)
+                        : null,
+                    restore: includeOpeningRent
+                        ? null
+                        : () => setState(() => includeOpeningRent = true),
+                  ),
+                if (depositAmount > 0)
+                  _automaticDue(
+                    'Security deposit',
+                    depositAmount,
+                    moveIn,
+                    () => deposit.text = '0',
+                  ),
+              ],
+            );
+          },
+        ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: entries.length >= 20 ? null : () => editOpening(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add due'),
+            ),
+            OutlinedButton.icon(
+              onPressed: entries.length >= 20
+                  ? null
+                  : () => editOpening(collection: true),
+              icon: const Icon(Icons.add),
+              label: const Text('Add collection'),
+            ),
+          ],
+        ),
+        if (entries.isNotEmpty) const SizedBox(height: 8),
+        for (final entry in entries)
+          ListTile(
+            key: ObjectKey(entry),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              entry.amount > 0
+                  ? 'Due · ${rupees(entry.amount)}'
+                  : 'Collection · ${rupees(entry.collectedAmount)}',
+            ),
+            subtitle: Text(
+              '${date(entry.dueDate)}${entry.description.isEmpty ? '' : ' · ${entry.description}'}',
+            ),
+            trailing: PopupMenuButton<String>(
+              tooltip: 'Payment entry actions',
+              onSelected: (action) {
+                if (action == 'edit') {
+                  editOpening(existing: entry, collection: entry.amount == 0);
+                } else {
+                  setState(() => entries.remove(entry));
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'delete', child: Text('Remove')),
+              ],
+            ),
+            onTap: () =>
+                editOpening(existing: entry, collection: entry.amount == 0),
+          ),
+      ]),
+      if (saveError != null)
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            saveError!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+    ],
+  );
+
+  Widget _periodField(
+    String label,
+    TextEditingController controller,
+    int min,
+    int max,
+  ) => PgField(
+    label,
+    controller: controller,
+    keyboardType: TextInputType.number,
+    textInputAction: TextInputAction.next,
+    validator: (value) {
+      final number = int.tryParse(value?.trim() ?? '');
+      return number == null || number < min || number > max
+          ? 'Enter a number from $min to $max'
+          : null;
+    },
+  );
+
+  Widget _group(String title, IconData icon, List<Widget> children) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Icon(
+                      icon,
+                      size: 20,
+                      color: colors.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            ...children,
+          ],
+        ),
       ),
     );
   }
@@ -1060,21 +1212,16 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
             ? '${rupees(amount)} · Due ${date(dueAt)}'
             : 'Skipped at check-in',
       ),
-      onTap: restore ?? () => showSection(1),
+      onTap: restore,
       trailing: restore != null
           ? TextButton(onPressed: restore, child: const Text('Restore'))
           : PopupMenuButton<String>(
               tooltip: '$label actions',
               onSelected: (action) {
-                if (action == 'edit') {
-                  showSection(1);
-                } else {
-                  remove?.call();
-                }
+                remove?.call();
               },
               itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                PopupMenuItem(value: 'delete', child: Text('Delete')),
+                PopupMenuItem(value: 'delete', child: Text('Remove')),
               ],
             ),
     ),
@@ -1089,7 +1236,11 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
     padding: const EdgeInsets.only(bottom: 12),
     child: DropdownButtonFormField<String>(
       initialValue: value,
-      decoration: InputDecoration(labelText: title),
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: title,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+      ),
       items: [
         for (final option in options.entries)
           DropdownMenuItem(value: option.key, child: Text(option.value)),

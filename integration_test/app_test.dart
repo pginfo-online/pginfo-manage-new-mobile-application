@@ -15,6 +15,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Organization name'), findsOneWidget);
     expect(find.text('Your name'), findsOneWidget);
-    expect(find.text('Create account'), findsOneWidget);
+    expect(find.text('Send code'), findsOneWidget);
   });
 }

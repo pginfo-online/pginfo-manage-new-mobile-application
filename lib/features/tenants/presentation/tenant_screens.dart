@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
@@ -445,7 +446,7 @@ class TenantDetailScreen extends ConsumerWidget {
                 _AutopayCard(person),
                 ListTile(
                   leading: const Icon(Icons.message_outlined),
-                  title: const Text('WhatsApp reminder history'),
+                  title: const Text('WhatsApp delivery history'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => showModalBottomSheet<void>(
                     context: context,
@@ -772,7 +773,7 @@ class _ReminderHistory extends ConsumerWidget {
       child: Column(
         children: [
           ListTile(
-            title: const Text('WhatsApp reminder history'),
+            title: const Text('WhatsApp delivery history'),
             trailing: IconButton(
               tooltip: 'Refresh delivery status',
               onPressed: () => ref.invalidate(_reminderHistory(residentId)),
@@ -786,17 +787,17 @@ class _ReminderHistory extends ConsumerWidget {
               retry: () => ref.invalidate(_reminderHistory(residentId)),
               data: (items) => items.isEmpty
                   ? const Center(
-                      child: Text('No accepted WhatsApp reminders yet.'),
+                      child: Text('No accepted WhatsApp messages yet.'),
                     )
                   : ListView(
                       children: [
                         for (final item in items)
                           ListTile(
-                            title: Text(
-                              item['kind'] == 'autopay'
-                                  ? 'Autopay reminder'
-                                  : 'Rent reminder',
-                            ),
+                            title: Text(switch (item['kind']) {
+                              'autopay' => 'Autopay reminder',
+                              'payment_link' => 'Payment link',
+                              _ => 'Rent reminder',
+                            }),
                             subtitle: Text(_reminderStatus(item['status'])),
                             trailing: Text(
                               _reminderDate(context, item['requestedAt']),
@@ -831,10 +832,7 @@ final _autopayMandates = FutureProvider.autoDispose
     .family<List<Map<String, dynamic>>, String>(
       (ref, id) => ref
           .watch(repositoryProvider)
-          .list(
-            '/rent/mandates',
-            query: {'tenantId': id, 'limit': 100, 'collectionMode': 'AUTOPAY'},
-          ),
+          .list('/rent/mandates', query: {'tenantId': id, 'limit': 20}),
     );
 
 class _AutopayCard extends ConsumerStatefulWidget {
@@ -848,65 +846,182 @@ class _AutopayCard extends ConsumerStatefulWidget {
 class _AutopayCardState extends ConsumerState<_AutopayCard> {
   bool busy = false;
 
-  Future<void> setup() async {
+  Future<void> setup(Map? existing) async {
     final person = widget.person;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Request Autopay setup?'),
-        content: Text(
-          '${person.firstName} will need to authorize a monthly mandate '
-          'for ${rupees(person.monthlyRent)}. The request uses UPI and covers 11 payments.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => context.pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => context.pop(true),
-            child: const Text('Create request'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final result = await ref.read(operationsViewModelProvider).create(
-      '/rent/mandates/create',
-      {
-        'tenantId': person.id,
-        'rentAmount': person.monthlyRent,
-        'billingDay': person.rentDueDay ?? 5,
-        'sendWhatsAppNotification': false,
-      },
-    ) as Map;
-    ref.invalidate(_autopayMandates(person.id));
-    if (!mounted) return;
-    if (result['shortUrl'] case final String url) await share(url);
+    var day =
+        existing?['billingDay'] as int? ??
+        (person.rentDueDay ?? 5).clamp(1, 28).toInt();
+    var months = existing?['tenureMonths'] as int? ?? 11;
+    var channel = existing?['mandateChannel'] as String? ?? 'UPI';
+    final form = GlobalKey<FormState>();
+    final confirmed =
+        existing != null ||
+        await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Set up rent AutoPay'),
+                content: SingleChildScrollView(
+                  child: Form(
+                    key: form,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${person.firstName} will authorize '
+                          '${rupees(person.monthlyRent)} each month.',
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          initialValue: '$day',
+                          decoration: const InputDecoration(
+                            labelText: 'Billing day (1–28)',
+                          ),
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          validator: (value) =>
+                              _validateMandateNumber(value, 28),
+                          onSaved: (value) => day = int.parse(value!),
+                        ),
+                        TextFormField(
+                          initialValue: '$months',
+                          decoration: const InputDecoration(
+                            labelText: 'Months (1–36)',
+                          ),
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          validator: (value) =>
+                              _validateMandateNumber(value, 36),
+                          onSaved: (value) => months = int.parse(value!),
+                        ),
+                        DropdownButtonFormField<String>(
+                          initialValue: channel,
+                          decoration: const InputDecoration(
+                            labelText: 'Authorization method',
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'UPI',
+                              child: Text('UPI AutoPay'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'EMANDATE',
+                              child: Text('Bank e-mandate'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'CARD',
+                              child: Text('Card mandate'),
+                            ),
+                          ],
+                          onChanged: (value) => channel = value ?? 'UPI',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => context.pop(false),
+                    child: const Text('Go back'),
+                  ),
+                  FilledButton(
+                    onPressed: () {
+                      if (!form.currentState!.validate()) return;
+                      form.currentState!.save();
+                      context.pop(true);
+                    },
+                    child: const Text('Create setup link'),
+                  ),
+                ],
+              ),
+            ) ==
+            true;
+    if (!confirmed || !mounted) return;
+    try {
+      await ref.read(operationsViewModelProvider).create(
+        '/rent/mandates/create',
+        {
+          'tenantId': person.id,
+          'rentAmount': person.monthlyRent,
+          'billingDay': day,
+          'tenureMonths': months,
+          'mandateChannel': channel,
+          'sendWhatsAppNotification': false,
+        },
+      );
+    } finally {
+      if (mounted) ref.invalidate(_autopayMandates(person.id));
+    }
   }
 
-  Future<void> cancel(String id) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Cancel AutoPay mandate?'),
-        actions: [
-          TextButton(
-            onPressed: () => context.pop(false),
-            child: const Text('Go back'),
-          ),
-          FilledButton(
-            onPressed: () => context.pop(true),
-            child: const Text('Cancel mandate'),
-          ),
-        ],
-      ),
+  String? _validateMandateNumber(String? value, int max) {
+    final number = int.tryParse(value ?? '');
+    return number == null || number < 1 || number > max
+        ? 'Enter a number from 1 to $max'
+        : null;
+  }
+
+  Future<void> cancel(String id, bool pending) async {
+    final confirmed =
+        pending ||
+        await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Cancel AutoPay mandate?'),
+                content: const Text(
+                  'This stops future rent debits. Check the latest debit for any '
+                  'payment that is already in process.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => context.pop(false),
+                    child: const Text('Go back'),
+                  ),
+                  FilledButton(
+                    onPressed: () => context.pop(true),
+                    child: const Text('Cancel mandate'),
+                  ),
+                ],
+              ),
+            ) ==
+            true;
+    if (!confirmed || !mounted) return;
+    try {
+      await ref
+          .read(operationsViewModelProvider)
+          .create('/rent/mandates/$id/cancel', {});
+    } finally {
+      if (mounted) ref.invalidate(_autopayMandates(widget.person.id));
+    }
+  }
+
+  Future<void> resend(String id) async {
+    final result =
+        await ref
+                .read(operationsViewModelProvider)
+                .create('/rent/mandates/$id/resend-invite', {})
+            as Map;
+    if (!mounted) return;
+    if (result['notificationSent'] != true) {
+      throw StateError(
+        result['notificationError'] as String? ??
+            'WhatsApp did not accept the invitation.',
+      );
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('WhatsApp accepted the invitation')),
     );
-    if (confirmed != true || !mounted) return;
+  }
+
+  Future<void> refresh(String id) async {
     await ref
         .read(operationsViewModelProvider)
-        .create('/rent/mandates/$id/cancel', {});
-    ref.invalidate(_autopayMandates(widget.person.id));
+        .create('/rent/mandates/$id/refresh', {});
+    if (mounted) ref.invalidate(_autopayMandates(widget.person.id));
   }
 
   Future<void> share(String url) async {
@@ -938,107 +1053,140 @@ class _AutopayCardState extends ConsumerState<_AutopayCard> {
   @override
   Widget build(BuildContext context) {
     final person = widget.person;
-    if (person.rentalFrequencyMonths > 1) {
-      return const PgCard(
-        child: ListTile(
-          leading: Icon(Icons.autorenew),
-          title: Text('Autopay setup'),
-          subtitle: Text(
-            'Available for monthly rental plans. Use a payment link for this tenant.',
-          ),
-        ),
-      );
-    }
     return PgCard(
       child: PgAsync(
         value: ref.watch(_autopayMandates(person.id)),
         placeholder: const PgSkeleton(height: 66),
         retry: () => ref.invalidate(_autopayMandates(person.id)),
         data: (items) {
-          final relevant = items.where(
-            (item) => item['propertyId'] == person.propertyId,
-          );
-          final running = relevant
-              .where(
-                (item) => const ['ACTIVE', 'PAUSED'].contains(item['status']),
-              )
-              .firstOrNull;
-          final active = running?['status'] == 'ACTIVE';
-          final pending = relevant
+          final running = items
               .where(
                 (item) => const [
                   'CREATED',
                   'PENDING',
                   'AUTHENTICATED',
+                  'ACTIVE',
+                  'PAUSED',
                 ].contains(item['status']),
               )
               .firstOrNull;
-          final providerReady =
-              pending?['cashfreeSubscriptionId'] == null ||
-              pending?['gatewayStatusAt'] != null;
-          final url = providerReady ? (pending?['shortUrl']) : null;
-          final mandate = running ?? pending;
-          final awaiting = pending?['status'] == 'AUTHENTICATED';
-          final canRequest = const [
-            'ACTIVE',
-            'NOTICE_PERIOD',
-          ].contains(person.status);
+          final mandate = running ?? items.firstOrNull;
+          final cancellationPending =
+              running?['cancellationRequestedAt'] != null;
+          final currentProperty = running?['propertyId'] == person.propertyId;
+          final needsRetry =
+              running?['status'] == 'CREATED' &&
+              running?['cashfreeSubscriptionId'] != null &&
+              running?['gatewayStatusAt'] == null;
+          final eligible =
+              person.rentalFrequencyMonths == 1 &&
+              const ['ACTIVE', 'NOTICE_PERIOD'].contains(person.status);
+          final canRequest =
+              eligible &&
+              (running == null ||
+                  (currentProperty && needsRetry && !cancellationPending));
+          final url = eligible && currentProperty
+              ? (running?['shortUrl'] as String?)
+              : null;
+          final id = mandate?['id'] as String?;
+          final debits = mandate?['cashfreePayments'] as List?;
+          final debit = debits?.firstOrNull as Map?;
+          final status = cancellationPending
+              ? 'Cancellation pending'
+              : needsRetry
+              ? 'Setup needs confirmation'
+              : switch (mandate?['status']) {
+                  'CREATED' => 'Awaiting authorization',
+                  'PENDING' => 'Waiting for bank approval',
+                  'AUTHENTICATED' => 'Authorization received',
+                  'ACTIVE' => 'Active',
+                  'PAUSED' => 'Paused',
+                  'REVOKED' => 'Canceled',
+                  'COMPLETED' => 'Completed',
+                  'EXPIRED' => 'Expired',
+                  _ => 'No mandate on file',
+                };
+          final debitStatus = switch (debit?['status']) {
+            'CONFIRMED' => 'Payment received',
+            'PENDING' =>
+              debit?['cashfreeChargeSentAt'] == null
+                  ? 'Preparing payment'
+                  : 'With Cashfree',
+            'FAILED' =>
+              'Payment did not complete. Check dues before collecting.',
+            'DISPUTED' => 'Payment needs review',
+            'REFUNDED' => 'Refunded',
+            _ => null,
+          };
+          final nextCharge = running?['nextChargeDate'] as String?;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.autorenew),
-                title: const Text('Autopay setup'),
-                subtitle: Text(
-                  active
-                      ? 'Active'
-                      : running?['status'] == 'PAUSED'
-                      ? 'Paused'
-                      : awaiting
-                      ? 'Authorization received'
-                      : pending != null
-                      ? 'Awaiting authorization'
-                      : 'Not set up',
-                ),
+                title: const Text('Rent AutoPay'),
+                subtitle: Text(status),
               ),
-              if (canRequest &&
-                  (mandate == null || pending != null && !awaiting))
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    if (pending == null || !providerReady)
-                      FilledButton(
-                        onPressed: busy ? null : () => run(setup),
-                        child: const Text('Request setup'),
-                      ),
-                    if (url is String) ...[
-                      TextButton.icon(
-                        onPressed: busy ? null : () => run(() => share(url)),
-                        icon: const Icon(Icons.share_outlined),
-                        label: const Text('Share setup link'),
-                      ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => run(
-                                () => remindTenant(
-                                  context,
-                                  ref,
-                                  person.id,
-                                  kind: 'autopay',
-                                ),
-                              ),
-                        child: const Text('Remind for Autopay'),
-                      ),
-                    ],
+              if (mandate != null)
+                Text(
+                  '${rupees(mandate['rentAmount'] as int)} monthly · Day ${mandate['billingDay']} · ${mandate['tenureMonths']} months',
+                ),
+              if (running != null && !currentProperty)
+                const Text(
+                  'This mandate belongs to a previous property. Cancel it before creating a new one.',
+                ),
+              if (running?['status'] == 'ACTIVE' &&
+                  !cancellationPending &&
+                  nextCharge != null)
+                Text('Next charge ${nextCharge.split('T').first}'),
+              if (debitStatus != null) Text('Latest debit · $debitStatus'),
+              if (mandate?['failureReason'] case final String reason)
+                Text(reason),
+              if (!eligible)
+                const Text(
+                  'AutoPay is available for active tenants on monthly rental plans.',
+                ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (canRequest)
+                    FilledButton(
+                      onPressed: busy ? null : () => run(() => setup(running)),
+                      child: Text(needsRetry ? 'Retry setup' : 'Request setup'),
+                    ),
+                  if (url != null && id != null) ...[
+                    TextButton.icon(
+                      onPressed: busy ? null : () => run(() => share(url)),
+                      icon: const Icon(Icons.share_outlined),
+                      label: const Text('Share setup link'),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : () => run(() => resend(id)),
+                      child: const Text('Send by WhatsApp'),
+                    ),
                   ],
-                ),
-              if (mandate?['id'] case final String id)
-                TextButton(
-                  onPressed: busy ? null : () => run(() => cancel(id)),
-                  child: const Text('Cancel mandate'),
-                ),
+                  if (id != null &&
+                      mandate?['cashfreeSubscriptionId'] != null &&
+                      (running != null || debit?['status'] == 'PENDING'))
+                    TextButton(
+                      onPressed: busy ? null : () => run(() => refresh(id)),
+                      child: const Text('Refresh status'),
+                    ),
+                  if (id != null && running != null)
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => run(() => cancel(id, cancellationPending)),
+                      child: Text(
+                        cancellationPending
+                            ? 'Retry cancellation'
+                            : 'Cancel mandate',
+                      ),
+                    ),
+                ],
+              ),
+              if (busy) const LinearProgressIndicator(),
             ],
           );
         },
@@ -1074,6 +1222,8 @@ Future<void> remindTenant(
         {'whatsappError': final String error} => error,
         _ when whatsapp?['accepted'] == 1 => 'WhatsApp accepted the reminder',
         _ when email?['accepted'] == 1 => 'Email accepted the reminder',
+        {'noDuesCount': final int count} when count > 0 =>
+          'There is no outstanding rent to remind this tenant about.',
         _ when whatsapp?['skipped'] == 1 && kind == 'rent' =>
           'WhatsApp reminders are disabled for this tenant.',
         _ when kind == 'rent' && result['failedCount'] == 0 =>

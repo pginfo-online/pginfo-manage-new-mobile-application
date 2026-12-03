@@ -41,12 +41,16 @@ class _PropertyRepository extends PgRepository {
   ];
 
   @override
+  Future<String> dashboardPropertyName(String id) async => 'Vanalilka';
+
+  @override
   Future<List<Room>> rooms(
     String propertyId, {
     int page = 1,
     int limit = 20,
     String search = '',
     String? floor,
+    Set<String> filters = const {},
   }) async => [sample];
 
   @override

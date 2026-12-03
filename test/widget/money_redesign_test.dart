@@ -37,6 +37,7 @@ class MoneyFakeApi extends ApiClient {
   MoneyFakeApi() : super(const FlutterSecureStorage());
   int calls = 0;
   bool failMore = false;
+  bool failBatchStatusOnce = false;
   Completer<dynamic>? pending;
   final posts = <({String path, Map<String, dynamic> body})>[];
   @override
@@ -58,6 +59,10 @@ class MoneyFakeApi extends ApiClient {
     calls++;
     if (pending != null) return pending!.future;
     if (path.contains('/reminders/rent/batches/')) {
+      if (failBatchStatusOnce) {
+        failBatchStatusOnce = false;
+        throw const ApiFailure('Connection lost', null);
+      }
       return {
         'state': 'completed',
         'result': {
@@ -202,7 +207,10 @@ void main() {
       await render(tester, const MoneyScreen());
       await tester.runAsync(
         () => precacheImage(
-          const ResizeImage(AssetImage('ui/pginfo-logo.png'), width: 114),
+          const ResizeImage(
+            AssetImage('assets/images/pginfo-logo.png'),
+            width: 114,
+          ),
           tester.element(find.byType(MoneyScreen)),
         ),
       );
@@ -351,5 +359,29 @@ void main() {
     expect(api.posts.single.body['channel'], 'WHATSAPP');
     expect(find.text('1 accepted · 0 failed · 0 skipped'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('bulk reminder status can recover without submitting again', (
+    tester,
+  ) async {
+    final api = MoneyFakeApi()..failBatchStatusOnce = true;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+        child: MaterialApp(home: const MoneyBulkReminderScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Send via WhatsApp (1)'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Connection lost'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Check batch status'));
+    await tester.pumpAndSettle();
+    expect(api.posts, hasLength(1));
+    expect(find.text('1 accepted · 0 failed · 0 skipped'), findsOneWidget);
   });
 }

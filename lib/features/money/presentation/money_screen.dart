@@ -733,6 +733,7 @@ class _MoneyBulkState extends ConsumerState<MoneyBulkReminderScreen> {
   Timer? debounce;
   bool busy = false;
   MoneyRow? batch;
+  bool queued = false;
   MoneyRow? result;
   String? status;
 
@@ -743,6 +744,7 @@ class _MoneyBulkState extends ConsumerState<MoneyBulkReminderScreen> {
   }
 
   Future<void> send(String? property) async {
+    if (busy || (selected.isEmpty && batch == null)) return;
     setState(() {
       batch ??= {
         'requestId': const Uuid().v4(),
@@ -753,14 +755,19 @@ class _MoneyBulkState extends ConsumerState<MoneyBulkReminderScreen> {
       };
       busy = true;
       result = null;
-      status = 'Queuing WhatsApp reminders…';
+      status = queued
+          ? 'Checking WhatsApp reminders…'
+          : 'Queuing WhatsApp reminders…';
     });
     final request = batch!;
     final api = ref.read(apiClientProvider);
     const endpoint = '/announcements/reminders/rent/batches';
     try {
-      await api.post(endpoint, request);
-      if (!mounted || batch != request) return;
+      if (!queued) {
+        await api.post(endpoint, request);
+        if (!mounted || batch != request) return;
+        queued = true;
+      }
       setState(() => status = 'Sending WhatsApp reminders…');
       for (
         var attempt = 0;
@@ -777,6 +784,7 @@ class _MoneyBulkState extends ConsumerState<MoneyBulkReminderScreen> {
             result = summary;
             status = null;
             batch = null;
+            queued = false;
             selected
               ..clear()
               ..addAll(
@@ -790,6 +798,7 @@ class _MoneyBulkState extends ConsumerState<MoneyBulkReminderScreen> {
           setState(() {
             status = 'The batch stopped. Check WhatsApp history before sending again.';
             batch = null;
+            queued = false;
             selected.clear();
           });
           return;
@@ -801,7 +810,16 @@ class _MoneyBulkState extends ConsumerState<MoneyBulkReminderScreen> {
       }
     } catch (error) {
       if (mounted && batch == request) {
-        setState(() => status = error.toString());
+        setState(() {
+          if (queued && error is ApiFailure && error.status == 404) {
+            status = 'The batch status is unavailable. Check WhatsApp history before sending again.';
+            batch = null;
+            queued = false;
+            selected.clear();
+          } else {
+            status = error.toString();
+          }
+        });
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -820,6 +838,7 @@ class _MoneyBulkState extends ConsumerState<MoneyBulkReminderScreen> {
     ref.listen(selectedPropertyProvider, (_, next) {
       setState(() {
         batch = null;
+        queued = false;
         result = null;
         status = null;
         selected.clear();
@@ -884,6 +903,10 @@ class _MoneyBulkState extends ConsumerState<MoneyBulkReminderScreen> {
                   ),
                   if (result?['whatsappError'] case final String error)
                     Text(error),
+                  if (moneyInt(result?['whatsappUnconfirmed']) > 0)
+                    Text(
+                      '${result!['whatsappUnconfirmed']} could not be confirmed. Check WhatsApp history before resending these reminders.',
+                    ),
                 ],
               ),
             ),
@@ -1192,10 +1215,12 @@ class _CashfreeCollectionsState
         ),
         data: (data) {
           List<MoneyRow> records(dynamic value) =>
-              (value as List<dynamic>).map(moneyMap).toList();
+              value is List ? value.map(moneyMap).toList() : const [];
           final summary = moneyMap(data['summary']);
           final splits = records(summary['splits']);
           final settled = records(summary['bankSettlements']);
+          final theme = Theme.of(context);
+          final scheme = theme.colorScheme;
           int share(String? status) => splits
               .where((row) => status == null || row['status'] == status)
               .fold(
@@ -1207,77 +1232,156 @@ class _CashfreeCollectionsState
               .where((row) => row['status'] == 'COMPLETED')
               .fold(0, (total, row) => total + moneyInt(row['amount']));
           final rows = records(data['data']);
+          final hasMore = moneyMap(data['meta'])['hasMore'] == true;
           return RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(moneyObjectProvider(query));
-              await ref.read(moneyObjectProvider(query).future);
-            },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
-              children: [
-                PgCard(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        title: const Text('Owner earnings before refunds'),
-                        trailing: Text(moneyAmount(share(null))),
+            onRefresh: () => ref
+                .refresh(moneyObjectProvider(query).future)
+                .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: ListView.builder(
+                  key: ValueKey(page),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  itemCount: rows.length + 2,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Card(
+                            color: scheme.primaryContainer,
+                            margin: EdgeInsets.zero,
+                            child: Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.account_balance_outlined,
+                                    color: scheme.onPrimaryContainer,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Settled to bank',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      color: scheme.onPrimaryContainer,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    moneyAmount(completed),
+                                    style: theme.textTheme.headlineMedium
+                                        ?.copyWith(
+                                          color: scheme.onPrimaryContainer,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          PgCard(
+                            padding: EdgeInsets.zero,
+                            child: ExpansionTile(
+                              title: const Text('Settlement breakdown'),
+                              subtitle: Text(
+                                '${moneyAmount(share(null))} owner earnings before refunds',
+                              ),
+                              children: [
+                                for (final entry in [
+                                  ('Pending', 'PENDING'),
+                                  ('Processing', 'PROCESSING'),
+                                  ('Failed', 'FAILED'),
+                                  ('Reversed', 'REVERSED'),
+                                ])
+                                  ListTile(
+                                    title: Text(entry.$1),
+                                    trailing: Text(
+                                      moneyAmount(share(entry.$2)),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Rent payments',
+                            style: theme.textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          if (rows.isEmpty)
+                            const PgCard(
+                              child: Text(
+                                'No Cashfree rent payments on this page.',
+                              ),
+                            ),
+                        ],
+                      );
+                    }
+                    if (index == rows.length + 1) {
+                      if (page == 1 && !hasMore) return const SizedBox.shrink();
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          TextButton(
+                            onPressed: page > 1
+                                ? () => setState(() => page--)
+                                : null,
+                            child: const Text('Previous'),
+                          ),
+                          Text('Page $page'),
+                          TextButton(
+                            onPressed: hasMore
+                                ? () => setState(() => page++)
+                                : null,
+                            child: const Text('Next'),
+                          ),
+                        ],
+                      );
+                    }
+                    final row = rows[index - 1];
+                    final refunded = moneyInt(row['gatewayRefundedAmount']);
+                    final status = '${row['status'] ?? 'Unknown'}'
+                        .replaceAll('_', ' ')
+                        .toLowerCase();
+                    final timestamp = row['capturedAt'] ?? row['createdAt'];
+                    final date = timestamp is String
+                        ? DateTime.tryParse(timestamp)?.toLocal()
+                        : null;
+                    return PgCard(
+                      padding: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: scheme.secondaryContainer,
+                          foregroundColor: scheme.onSecondaryContainer,
+                          child: const Icon(Icons.receipt_long_outlined),
+                        ),
+                        title: Text(
+                          '${moneyMap(row['resident'])['firstName'] ?? 'Tenant'}',
+                        ),
+                        subtitle: Text(
+                          [
+                            if (status.isNotEmpty)
+                              status[0].toUpperCase() + status.substring(1),
+                            if (date != null)
+                              MaterialLocalizations.of(context)
+                                  .formatShortDate(date),
+                            if (refunded > 0)
+                              'Refunded ${moneyAmount(refunded)}',
+                          ].join(' · '),
+                        ),
+                        trailing: Text(
+                          moneyAmount(moneyInt(row['amount'])),
+                          style: theme.textTheme.titleSmall,
+                        ),
                       ),
-                      ListTile(
-                        title: const Text('Bank settlements completed'),
-                        trailing: Text(moneyAmount(completed)),
-                      ),
-                      ListTile(
-                        title: const Text('Owner settlement pending'),
-                        trailing: Text(moneyAmount(share('PENDING'))),
-                      ),
-                      ListTile(
-                        title: const Text('Owner settlement processing'),
-                        trailing: Text(moneyAmount(share('PROCESSING'))),
-                      ),
-                      ListTile(
-                        title: const Text('Failed settlements'),
-                        trailing: Text(moneyAmount(share('FAILED'))),
-                      ),
-                      ListTile(
-                        title: const Text('Reversed settlements'),
-                        trailing: Text(moneyAmount(share('REVERSED'))),
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
-                if (rows.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text('No Cashfree rent payments yet.'),
-                  ),
-                ...rows.map(
-                  (row) => ListTile(
-                    title: Text(
-                      '${moneyMap(row['resident'])['firstName'] ?? 'Tenant'}',
-                    ),
-                    subtitle: Text(
-                      '${row['status']} · Refunded ${moneyAmount(moneyInt(row['gatewayRefundedAmount']))}',
-                    ),
-                    trailing: Text(moneyAmount(moneyInt(row['amount']))),
-                  ),
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: page > 1 ? () => setState(() => page--) : null,
-                      child: const Text('Previous'),
-                    ),
-                    TextButton(
-                      onPressed: moneyMap(data['meta'])['hasMore'] == true
-                          ? () => setState(() => page++)
-                          : null,
-                      child: const Text('Next'),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
           );
         },

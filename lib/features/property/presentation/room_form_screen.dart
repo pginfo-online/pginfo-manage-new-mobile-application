@@ -180,7 +180,11 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
   }
 
   Future<void> save() async {
-    if (busy || !form.currentState!.validate()) return;
+    if (busy) return;
+    if (!form.currentState!.validate()) {
+      if (!isDetailsExpanded) setState(() => isDetailsExpanded = true);
+      return;
+    }
     final propertyId = ref.read(selectedPropertyProvider);
     if (propertyId == null && widget.id == null) {
       showError(context, 'Select a property first');
@@ -245,11 +249,19 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
         );
       }
       container.invalidate(propertiesProvider);
-      if (mounted) context.pop();
+      if (mounted) _close();
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void _close() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/property');
     }
   }
 
@@ -269,12 +281,12 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
 
     if (existing?.asData != null) populate(existing!.asData!.value);
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final onSurfaceColor = Theme.of(context).colorScheme.onSurface;
+    final colors = Theme.of(context).colorScheme;
+    final onSurfaceColor = colors.onSurface;
     final headerBgColor = PgTheme.subtleHeaderBg(context);
-    final borderColor = isDark
-        ? const Color(0xff363b53)
-        : const Color(0xffd1d5db);
+    final expansionDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
 
     if (existing != null && existing.isLoading && !loaded) {
       return Scaffold(
@@ -303,36 +315,17 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
       );
     }
 
-    final outlineDeco = InputDecoration(
-      filled: true,
-      fillColor: isDark ? const Color(0xff1f2334) : Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: borderColor),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: borderColor),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: PgTheme.royalBlue, width: 1.5),
-      ),
-    );
+    const outlineDeco = InputDecoration();
 
     return Scaffold(
-      backgroundColor: isDark ? PgTheme.darkCanvas : Colors.white,
+      backgroundColor: PgTheme.secondaryBg(context),
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(64),
         child: AppBar(
           backgroundColor: headerBgColor,
           foregroundColor: onSurfaceColor,
           elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () => context.pop(),
-          ),
+          leading: BackButton(onPressed: _close),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -352,7 +345,7 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w400,
-                    color: isDark ? Colors.white60 : const Color(0xff6b7280),
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -368,27 +361,28 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
             width: double.infinity,
             child: FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: PgTheme.royalBlue,
+                backgroundColor: colors.primary,
+                foregroundColor: colors.onPrimary,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(26),
                 ),
               ),
               onPressed: busy ? null : save,
               child: busy
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.5,
-                        color: Colors.white,
+                        color: colors.onPrimary,
                       ),
                     )
                   : Text(
                       widget.id == null ? 'Add Room' : 'Save Room',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                        color: colors.onPrimary,
                       ),
                     ),
             ),
@@ -402,273 +396,316 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
           children: [
             // Accordion 1: Room Renting Details
             InkWell(
-              onTap: () =>
-                  setState(() => isDetailsExpanded = !isDetailsExpanded),
+              onTap: () {
+                if (isDetailsExpanded) FocusScope.of(context).unfocus();
+                setState(() => isDetailsExpanded = !isDetailsExpanded);
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
+                    Text(
                       'Room Renting Details',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
-                        color: PgTheme.royalBlue,
+                        color: colors.primary,
                       ),
                     ),
                     Icon(
                       isDetailsExpanded
                           ? Icons.keyboard_arrow_up
                           : Icons.keyboard_arrow_down,
-                      color: PgTheme.royalBlue,
+                      color: colors.primary,
                       size: 26,
                     ),
                   ],
                 ),
               ),
             ),
-            if (isDetailsExpanded) ...[
-              const SizedBox(height: 12),
-              // Row 1: Room Name & Unit Type
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: nameController,
-                      validator: requiredText,
-                      decoration: outlineDeco.copyWith(
-                        labelText: 'Room Name',
-                        floatingLabelBehavior: FloatingLabelBehavior.always,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: unitType,
-                      decoration: outlineDeco.copyWith(
-                        labelText: 'Unit Type',
-                        floatingLabelBehavior: FloatingLabelBehavior.always,
-                      ),
-                      isExpanded: true,
-                      items: {...unitTypes, unitType}
-                          .map(
-                            (u) => DropdownMenuItem(value: u, child: Text(u)),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setState(() => unitType = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              // Row 2: Floor Selection
-              DropdownButtonFormField<String>(
-                initialValue: floor,
-                decoration: outlineDeco.copyWith(
-                  labelText: 'Floor',
-                  floatingLabelBehavior: FloatingLabelBehavior.always,
-                ),
-                icon: const Icon(
-                  Icons.keyboard_arrow_down,
-                  color: PgTheme.royalBlue,
-                ),
-                items: {...floorChoices, floor}
-                    .map(
-                      (f) => DropdownMenuItem(
-                        value: f,
-                        child: Text(_formatFloor(f)),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => floor = v);
-                },
-              ),
-              const SizedBox(height: 14),
-              // Row 3: Sharing Type & Rent
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: sharingType,
-                      decoration: outlineDeco.copyWith(
-                        labelText: 'Sharing Type',
-                        floatingLabelBehavior: FloatingLabelBehavior.always,
-                      ),
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down,
-                        color: PgTheme.royalBlue,
-                      ),
-                      isExpanded: true,
-                      items: sharingChoices
-                          .map(
-                            (s) => DropdownMenuItem(
-                              value: s,
-                              child: Text(
-                                _formatSharing(s),
-                                overflow: TextOverflow.ellipsis,
+            AnimatedSize(
+              duration: expansionDuration,
+              alignment: Alignment.topCenter,
+              curve: Curves.easeOutCubic,
+              child: ExcludeFocus(
+                excluding: !isDetailsExpanded,
+                child: Offstage(
+                  offstage: !isDetailsExpanded,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 12),
+                      // Row 1: Room Name & Unit Type
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: nameController,
+                              validator: requiredText,
+                              decoration: outlineDeco.copyWith(
+                                labelText: 'Room Name',
+                                floatingLabelBehavior:
+                                    FloatingLabelBehavior.always,
                               ),
                             ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setState(() => sharingType = v);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextFormField(
-                      controller: rentController,
-                      keyboardType: TextInputType.number,
-                      validator: (v) =>
-                          (tryParseRupees(v) ?? 0) > 0 ? null : 'Enter rent',
-                      decoration: outlineDeco.copyWith(
-                        labelText: 'Rent',
-                        floatingLabelBehavior: FloatingLabelBehavior.always,
-                        prefixIcon: Padding(
-                          padding: const EdgeInsets.only(left: 12, right: 6),
-                          child: Text(
-                            '₹',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: onSurfaceColor,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: unitType,
+                              decoration: outlineDeco.copyWith(
+                                labelText: 'Unit Type',
+                                floatingLabelBehavior:
+                                    FloatingLabelBehavior.always,
+                              ),
+                              isExpanded: true,
+                              items: {...unitTypes, unitType}
+                                  .map(
+                                    (u) => DropdownMenuItem(
+                                      value: u,
+                                      child: Text(u),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) setState(() => unitType = v);
+                              },
                             ),
                           ),
-                        ),
-                        prefixIconConstraints: const BoxConstraints(
-                          minWidth: 0,
-                          minHeight: 0,
-                        ),
+                        ],
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              // Daily Stay Charges?
-              Text(
-                'Daily Stay Charges?',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                  color: onSurfaceColor,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: minDailyController,
-                      keyboardType: TextInputType.number,
-                      decoration: outlineDeco.copyWith(
-                        hintText: 'Minimum',
-                        prefixIcon: Padding(
-                          padding: const EdgeInsets.only(left: 12, right: 8),
-                          child: Text(
-                            '₹',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: onSurfaceColor,
+                      const SizedBox(height: 14),
+                      // Row 2: Floor Selection
+                      DropdownButtonFormField<String>(
+                        initialValue: floor,
+                        decoration: outlineDeco.copyWith(
+                          labelText: 'Floor',
+                          floatingLabelBehavior: FloatingLabelBehavior.always,
+                        ),
+                        icon: Icon(
+                          Icons.keyboard_arrow_down,
+                          color: colors.primary,
+                        ),
+                        items: {...floorChoices, floor}
+                            .map(
+                              (f) => DropdownMenuItem(
+                                value: f,
+                                child: Text(_formatFloor(f)),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => floor = v);
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      // Row 3: Sharing Type & Rent
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: sharingType,
+                              decoration: outlineDeco.copyWith(
+                                labelText: 'Sharing Type',
+                                floatingLabelBehavior:
+                                    FloatingLabelBehavior.always,
+                              ),
+                              icon: Icon(
+                                Icons.keyboard_arrow_down,
+                                color: colors.primary,
+                              ),
+                              isExpanded: true,
+                              items: sharingChoices
+                                  .map(
+                                    (s) => DropdownMenuItem(
+                                      value: s,
+                                      child: Text(
+                                        _formatSharing(s),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) setState(() => sharingType = v);
+                              },
                             ),
                           ),
-                        ),
-                        prefixIconConstraints: const BoxConstraints(
-                          minWidth: 0,
-                          minHeight: 0,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextFormField(
-                      controller: maxDailyController,
-                      keyboardType: TextInputType.number,
-                      decoration: outlineDeco.copyWith(
-                        hintText: 'Maximum',
-                        prefixIcon: Padding(
-                          padding: const EdgeInsets.only(left: 12, right: 8),
-                          child: Text(
-                            '₹',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: onSurfaceColor,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: rentController,
+                              keyboardType: TextInputType.number,
+                              validator: (v) => (tryParseRupees(v) ?? 0) > 0
+                                  ? null
+                                  : 'Enter rent',
+                              decoration: outlineDeco.copyWith(
+                                labelText: 'Rent',
+                                floatingLabelBehavior:
+                                    FloatingLabelBehavior.always,
+                                prefixIcon: Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 12,
+                                    right: 6,
+                                  ),
+                                  child: Text(
+                                    '₹',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: onSurfaceColor,
+                                    ),
+                                  ),
+                                ),
+                                prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 0,
+                                  minHeight: 0,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                        prefixIconConstraints: const BoxConstraints(
-                          minWidth: 0,
-                          minHeight: 0,
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      // Daily Stay Charges?
+                      Text(
+                        'Daily Stay Charges?',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: onSurfaceColor,
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: minDailyController,
+                              keyboardType: TextInputType.number,
+                              decoration: outlineDeco.copyWith(
+                                hintText: 'Minimum',
+                                prefixIcon: Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 12,
+                                    right: 8,
+                                  ),
+                                  child: Text(
+                                    '₹',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: onSurfaceColor,
+                                    ),
+                                  ),
+                                ),
+                                prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 0,
+                                  minHeight: 0,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: maxDailyController,
+                              keyboardType: TextInputType.number,
+                              decoration: outlineDeco.copyWith(
+                                hintText: 'Maximum',
+                                prefixIcon: Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 12,
+                                    right: 8,
+                                  ),
+                                  child: Text(
+                                    '₹',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: onSurfaceColor,
+                                    ),
+                                  ),
+                                ),
+                                prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 0,
+                                  minHeight: 0,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      // Area(Sqft)
+                      TextFormField(
+                        controller: areaController,
+                        keyboardType: TextInputType.number,
+                        decoration: outlineDeco.copyWith(
+                          hintText: 'Area(Sqft)',
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      // Is this Room available to Rent
+                      Text(
+                        'Is this Room available to Rent',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: onSurfaceColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      RadioGroup<bool>(
+                        groupValue: isAvailableForRent,
+                        onChanged: (v) {
+                          if (v != null) setState(() => isAvailableForRent = v);
+                        },
+                        child: Row(
+                          children: [
+                            Radio<bool>(
+                              value: true,
+                              activeColor: colors.primary,
+                            ),
+                            InkWell(
+                              onTap: () =>
+                                  setState(() => isAvailableForRent = true),
+                              child: const Text(
+                                'Yes',
+                                style: TextStyle(fontSize: 15),
+                              ),
+                            ),
+                            const SizedBox(width: 48),
+                            Radio<bool>(
+                              value: false,
+                              activeColor: colors.primary,
+                            ),
+                            InkWell(
+                              onTap: () =>
+                                  setState(() => isAvailableForRent = false),
+                              child: const Text(
+                                'No',
+                                style: TextStyle(fontSize: 15),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      // Remarks
+                      TextFormField(
+                        controller: remarksController,
+                        decoration: outlineDeco.copyWith(hintText: 'Remarks'),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              // Area(Sqft)
-              TextFormField(
-                controller: areaController,
-                keyboardType: TextInputType.number,
-                decoration: outlineDeco.copyWith(hintText: 'Area(Sqft)'),
-              ),
-              const SizedBox(height: 18),
-              // Is this Room available to Rent
-              Text(
-                'Is this Room available to Rent',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                  color: onSurfaceColor,
                 ),
               ),
-              const SizedBox(height: 6),
-              RadioGroup<bool>(
-                groupValue: isAvailableForRent,
-                onChanged: (v) {
-                  if (v != null) setState(() => isAvailableForRent = v);
-                },
-                child: Row(
-                  children: [
-                    const Radio<bool>(
-                      value: true,
-                      activeColor: PgTheme.royalBlue,
-                    ),
-                    InkWell(
-                      onTap: () => setState(() => isAvailableForRent = true),
-                      child: const Text('Yes', style: TextStyle(fontSize: 15)),
-                    ),
-                    const SizedBox(width: 48),
-                    const Radio<bool>(
-                      value: false,
-                      activeColor: PgTheme.royalBlue,
-                    ),
-                    InkWell(
-                      onTap: () => setState(() => isAvailableForRent = false),
-                      child: const Text('No', style: TextStyle(fontSize: 15)),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              // Remarks
-              TextFormField(
-                controller: remarksController,
-                decoration: outlineDeco.copyWith(hintText: 'Remarks'),
-              ),
-              const SizedBox(height: 16),
-            ],
+            ),
 
             const Divider(height: 24),
 
@@ -681,49 +718,59 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
+                    Text(
                       'Room Facilities',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
-                        color: PgTheme.royalBlue,
+                        color: colors.primary,
                       ),
                     ),
                     Icon(
                       isFacilitiesExpanded
                           ? Icons.keyboard_arrow_up
                           : Icons.keyboard_arrow_down,
-                      color: PgTheme.royalBlue,
+                      color: colors.primary,
                       size: 26,
                     ),
                   ],
                 ),
               ),
             ),
-            if (isFacilitiesExpanded) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 10,
-                children: [
-                  for (final facility in facilityChoices)
-                    _FacilityPill(
-                      label: facility,
-                      selected: selectedFacilities.contains(facility),
-                      onTap: () {
-                        setState(() {
-                          if (selectedFacilities.contains(facility)) {
-                            selectedFacilities.remove(facility);
-                          } else {
-                            selectedFacilities.add(facility);
-                          }
-                        });
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: 24),
-            ],
+            AnimatedSize(
+              duration: expansionDuration,
+              alignment: Alignment.topCenter,
+              curve: Curves.easeOutCubic,
+              child: isFacilitiesExpanded
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 10,
+                          children: [
+                            for (final facility in facilityChoices)
+                              _FacilityPill(
+                                label: facility,
+                                selected: selectedFacilities.contains(facility),
+                                onTap: () {
+                                  setState(() {
+                                    if (selectedFacilities.contains(facility)) {
+                                      selectedFacilities.remove(facility);
+                                    } else {
+                                      selectedFacilities.add(facility);
+                                    }
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
+                      ],
+                    )
+                  : const SizedBox.shrink(),
+            ),
           ],
         ),
       ),
@@ -744,24 +791,20 @@ class _FacilityPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final unselectedBorder = isDark
-        ? const Color(0xff3f4561)
-        : const Color(0xffd1d5db);
-    final unselectedBg = isDark ? const Color(0xff1a1d2c) : Colors.white;
-    final selectedBg = isDark
-        ? const Color(0xff1e3a8a)
-        : const Color(0xffeff4ff);
-    final selectedBorder = PgTheme.royalBlue;
-    final textColor = selected
-        ? PgTheme.royalBlue
-        : (isDark ? Colors.white70 : const Color(0xff374151));
+    final colors = Theme.of(context).colorScheme;
+    final unselectedBorder = colors.outline;
+    final unselectedBg = colors.surface;
+    final selectedBg = colors.primaryContainer;
+    final selectedBorder = colors.primary;
+    final textColor = selected ? colors.onPrimaryContainer : colors.onSurface;
 
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
           color: selected ? selectedBg : unselectedBg,

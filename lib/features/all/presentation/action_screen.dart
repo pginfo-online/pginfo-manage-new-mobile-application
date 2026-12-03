@@ -505,7 +505,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
             throw const ApiFailure('Choose an organization', null);
           }
           await repo.create('/organizations/$orgId/members', {
-            'email': field('email').text.trim(),
+            'mobile': field('mobile').text.trim(),
             'role': role,
           });
           ref.invalidate(membersProvider(orgId));
@@ -810,7 +810,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            input('email', 'Member email'),
+            input('mobile', 'Verified mobile number', phone: true),
             choice('Role', role, [
               'ADMIN',
               'MANAGER',

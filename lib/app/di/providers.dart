@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/api_client.dart';
@@ -31,6 +32,41 @@ final selectedPropertyProvider = NotifierProvider<SelectedProperty, String?>(
 );
 final roomSearchProvider = NotifierProvider<RoomSearch, String>(RoomSearch.new);
 final roomFloorProvider = NotifierProvider<RoomFloor, String?>(RoomFloor.new);
+
+const roomFilterGroups = {
+  'Sharing type': [
+    'SINGLE',
+    'DOUBLE',
+    'TRIPLE',
+    'FOUR_SHARING',
+    'FIVE_SHARING',
+    'SIX_SHARING',
+    'SEVEN_SHARING',
+    'EIGHT_SHARING',
+    'NINE_SHARING',
+    'TEN_SHARING',
+  ],
+  'Room status': [
+    'AVAILABLE',
+    'OCCUPIED',
+    'PARTIALLY_OCCUPIED',
+    'UNDER_MAINTENANCE',
+  ],
+  'Vacancy': ['VACANT_BEDS', 'NO_VACANCY', 'PUBLISHED'],
+  'Gender': ['MALE', 'FEMALE', 'UNISEX'],
+};
+
+final roomFilterProvider = NotifierProvider<RoomFilter, Set<String>>(
+  RoomFilter.new,
+);
+
+class RoomFilter extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  void set(Set<String> filters) => state = Set.unmodifiable(filters);
+  void clear() => state = const {};
+}
 
 class RoomSearch extends Notifier<String> {
   @override
@@ -81,28 +117,6 @@ class SelectedProperty extends Notifier<String?> {
 class AuthRepository {
   AuthRepository(this.api);
   final ApiClient api;
-  Future<void> login(String identifier, String password) {
-    final accountField = identifier.contains('@') ? 'email' : 'mobile';
-    return _authenticate('/auth/login', {
-      accountField: identifier,
-      'password': password,
-    });
-  }
-
-  Future<void> register(
-    String email,
-    String password,
-    String firstName,
-    String organizationName,
-  ) {
-    return _authenticate('/auth/register', {
-      'email': email,
-      'password': password,
-      'firstName': firstName,
-      'organizationName': organizationName,
-    });
-  }
-
   Future<OtpChallenge> requestOtp(
     String mobile,
     OtpPurpose purpose, {
@@ -194,6 +208,29 @@ class PgRepository {
     }
   }
 
+  Future<({List<Property> items, bool hasMore})> propertyPicker(
+    String search,
+    int page,
+    CancelToken cancelToken,
+  ) async {
+    final result = await api.get(
+      '/properties',
+      query: {'page': page, 'limit': 20, 'search': search, 'view': 'selector'},
+      cancelToken: cancelToken,
+    );
+    return (
+      items: pageData(result, Property.fromJson),
+      hasMore: result is Map && result['meta']?['hasMore'] == true,
+    );
+  }
+
+  Future<Map<String, List<String>>> propertyLocations() async {
+    final data = await api.get('/properties/locations') as Map<String, dynamic>;
+    return data.map(
+      (state, cities) => MapEntry(state, List<String>.from(cities as List)),
+    );
+  }
+
   Future<({List<Property> items, bool hasMore})> dashboardProperties(
     String search,
     int page,
@@ -231,18 +268,41 @@ class PgRepository {
     int limit = 20,
     String search = '',
     String? floor,
-  }) async => pageData(
-    await api.get(
-      '/properties/$propertyId/rooms-page',
-      query: {
-        'page': page,
-        'limit': limit,
-        if (search.isNotEmpty) 'search': search,
-        'floor': ?floor,
-      },
-    ),
-    Room.fromJson,
-  );
+    Set<String> filters = const {},
+  }) async {
+    final sharing = roomFilterGroups['Sharing type']!
+        .where(filters.contains)
+        .join(',');
+    final statuses = roomFilterGroups['Room status']!
+        .where(filters.contains)
+        .join(',');
+    final genders = roomFilterGroups['Gender']!
+        .where(filters.contains)
+        .join(',');
+    final vacancy = filters.contains('VACANT_BEDS')
+        ? 'VACANT'
+        : filters.contains('NO_VACANCY')
+        ? 'NO_ASSIGNABLE_BEDS'
+        : null;
+    return pageData(
+      await api.get(
+        '/properties/$propertyId/rooms-page',
+        query: {
+          'page': page,
+          'limit': limit,
+          if (search.isNotEmpty) 'search': search,
+          'floor': ?floor,
+          if (sharing.isNotEmpty) 'sharingTypes': sharing,
+          if (statuses.isNotEmpty) 'statuses': statuses,
+          if (genders.isNotEmpty) 'genders': genders,
+          if (filters.contains('PUBLISHED')) 'published': 'true',
+          'vacancy': ?vacancy,
+        },
+      ),
+      Room.fromJson,
+    );
+  }
+
   Future<Room> room(String id) async => Room.fromJson(
     Map<String, dynamic>.from(await api.get('/rooms/$id') as Map),
   );
@@ -302,6 +362,17 @@ class PgRepository {
       api.post('/residents', body);
   Future<void> updateResident(String id, Map<String, dynamic> body) async =>
       api.patch('/residents/$id', body);
+  Future<Map<String, dynamic>> todayCollection(
+    String? propertyId,
+    CancelToken cancelToken,
+  ) async => Map<String, dynamic>.from(
+    await api.get(
+      '/dashboard/today-collection',
+      query: {'propertyId': ?propertyId},
+      cancelToken: cancelToken,
+    ) as Map,
+  );
+
   Future<Map<String, dynamic>> dashboard(
     String? propertyId, {
     int? month,
@@ -404,6 +475,24 @@ final propertiesProvider = FutureProvider<List<Property>>((ref) {
   ref.watch(sessionRevisionProvider);
   return ref.watch(repositoryProvider).properties();
 });
+final propertyPickerProvider = FutureProvider.autoDispose
+    .family<
+      ({List<Property> items, bool hasMore}),
+      ({String search, int page})
+    >((ref, query) {
+      ref.watch(sessionProvider.select((session) => session.value?.scope));
+      final cancel = CancelToken();
+      ref.onDispose(cancel.cancel);
+      return ref
+          .watch(repositoryProvider)
+          .propertyPicker(query.search, query.page, cancel);
+    });
+final propertyLocationsProvider =
+    FutureProvider.autoDispose<Map<String, List<String>>>((ref) async {
+      final locations = await ref.watch(repositoryProvider).propertyLocations();
+      if (ref.mounted) ref.keepAlive();
+      return locations;
+    });
 final organizationsProvider = FutureProvider<List<Map<String, dynamic>>>(
   (ref) => ref.watch(repositoryProvider).organizations(),
 );
@@ -464,10 +553,11 @@ class RoomsViewModel extends AsyncNotifier<List<Room>> {
     final propertyId = ref.watch(selectedPropertyProvider);
     final search = ref.watch(roomSearchProvider);
     final floor = ref.watch(roomFloorProvider);
+    final filters = ref.watch(roomFilterProvider);
     if (propertyId == null) return [];
     final items = await ref
         .watch(repositoryProvider)
-        .rooms(propertyId, search: search, floor: floor);
+        .rooms(propertyId, search: search, floor: floor, filters: filters);
     if (generation == revision) hasMore = items.length == 20;
     return items;
   }
@@ -478,11 +568,18 @@ class RoomsViewModel extends AsyncNotifier<List<Room>> {
     final propertyId = ref.read(selectedPropertyProvider);
     final search = ref.read(roomSearchProvider);
     final floor = ref.read(roomFloorProvider);
+    final filters = ref.read(roomFilterProvider);
     if (propertyId == null) return;
     try {
       final items = await ref
           .read(repositoryProvider)
-          .rooms(propertyId, page: 1, search: search, floor: floor);
+          .rooms(
+            propertyId,
+            page: 1,
+            search: search,
+            floor: floor,
+            filters: filters,
+          );
       if (!ref.mounted || revision != generation) return;
       page = 1;
       hasMore = items.length == 20;
@@ -499,18 +596,26 @@ class RoomsViewModel extends AsyncNotifier<List<Room>> {
     final propertyId = ref.read(selectedPropertyProvider);
     final search = ref.read(roomSearchProvider);
     final floor = ref.read(roomFloorProvider);
+    final filters = ref.read(roomFilterProvider);
     if (propertyId == null) return;
     final revision = generation;
     loadingMore = true;
     try {
       final next = await ref
           .read(repositoryProvider)
-          .rooms(propertyId, page: page + 1, search: search, floor: floor);
+          .rooms(
+            propertyId,
+            page: page + 1,
+            search: search,
+            floor: floor,
+            filters: filters,
+          );
       if (!ref.mounted ||
           revision != generation ||
           propertyId != ref.read(selectedPropertyProvider) ||
           search != ref.read(roomSearchProvider) ||
-          floor != ref.read(roomFloorProvider)) {
+          floor != ref.read(roomFloorProvider) ||
+          !identical(filters, ref.read(roomFilterProvider))) {
         return;
       }
       page++;
@@ -663,11 +768,14 @@ class ResidentsViewModel extends AsyncNotifier<List<Resident>> {
   }
 }
 
-final dashboardProvider = FutureProvider<Map<String, dynamic>>(
-  (ref) => ref
+final dashboardProvider = FutureProvider<Map<String, dynamic>>((ref) {
+  ref.watch(sessionProvider.select((session) => session.value?.scope));
+  final cancel = CancelToken();
+  ref.onDispose(cancel.cancel);
+  return ref
       .watch(repositoryProvider)
-      .dashboard(ref.watch(selectedPropertyProvider)),
-);
+      .todayCollection(ref.watch(selectedPropertyProvider), cancel);
+});
 final dashboardPropertiesProvider = FutureProvider.autoDispose
     .family<
       ({List<Property> items, bool hasMore}),

@@ -71,4 +71,5 @@ flutter {
 
 dependencies {
     implementation("com.google.android.gms:play-services-auth:22.0.0")
+    implementation("com.google.android.gms:play-services-auth-api-phone:18.2.0")
 }

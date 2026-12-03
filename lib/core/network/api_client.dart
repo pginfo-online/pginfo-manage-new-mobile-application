@@ -263,6 +263,9 @@ class ApiClient {
       }),
     ),
   );
+  Future<dynamic> put(String path, Map<String, dynamic> data) =>
+      _request(() => dio.put<dynamic>(path, data: data));
+
   Future<dynamic> patch(String path, Map<String, dynamic> data) async =>
       _request(() => dio.patch<dynamic>(path, data: data));
   Future<dynamic> delete(String path) async =>

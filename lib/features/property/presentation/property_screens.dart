@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,23 +7,8 @@ import 'package:go_router/go_router.dart';
 import '../../../app/di/providers.dart';
 import '../../../core/design_system/theme.dart';
 import '../../../shared/components/common.dart';
+import '../../../shared/components/screen_swipe.dart';
 import '../../../shared/models/models.dart';
-
-final roomFilterProvider = NotifierProvider<RoomFilter, Set<String>>(
-  RoomFilter.new,
-);
-
-class RoomFilter extends Notifier<Set<String>> {
-  @override
-  Set<String> build() => {};
-  void toggle(String value) {
-    final next = {...state};
-    next.contains(value) ? next.remove(value) : next.add(value);
-    state = next;
-  }
-
-  void clear() => state = {};
-}
 
 class PropertyScreen extends ConsumerStatefulWidget {
   const PropertyScreen({super.key});
@@ -52,7 +39,7 @@ class _PropertyState extends ConsumerState<PropertyScreen> {
               ),
             )
           : RefreshIndicator(
-              color: PgTheme.blue,
+              color: PgTheme.brand,
               onRefresh: () async {
                 await Future.wait([
                   ref.read(roomsProvider.notifier).refresh(),
@@ -279,9 +266,29 @@ class PropertySelectScreen extends ConsumerStatefulWidget {
 }
 
 class _PropertySelectState extends ConsumerState<PropertySelectScreen> {
-  double drag = 0;
   String query = '';
+  int page = 1;
+  Timer? searchTimer;
   bool selecting = false;
+
+  @override
+  void dispose() {
+    searchTimer?.cancel();
+    super.dispose();
+  }
+
+  void search(String text) {
+    searchTimer?.cancel();
+    searchTimer = Timer(const Duration(milliseconds: 275), () {
+      final term = text.trim();
+      if (term != query) {
+        setState(() {
+          query = term;
+          page = 1;
+        });
+      }
+    });
+  }
 
   void close() {
     if (context.canPop()) {
@@ -291,7 +298,7 @@ class _PropertySelectState extends ConsumerState<PropertySelectScreen> {
     }
   }
 
-  Future<void> select(String id) async {
+  Future<void> select(String? id) async {
     if (selecting) return;
     setState(() => selecting = true);
     try {
@@ -310,105 +317,158 @@ class _PropertySelectState extends ConsumerState<PropertySelectScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final properties = ref.watch(propertiesProvider);
+    final provider = propertyPickerProvider((search: query, page: page));
     final selected = ref.watch(selectedPropertyProvider);
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: const PgHeader(title: 'Select property'),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push('/properties/new'),
+        onPressed: selecting ? null : () => context.push('/properties/new'),
         icon: const Icon(Icons.add),
         label: const Text('New property'),
       ),
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: (_) => drag = 0,
-        onHorizontalDragUpdate: (details) => drag += details.primaryDelta ?? 0,
-        onHorizontalDragEnd: (details) {
-          final velocity = details.primaryVelocity ?? 0;
-          if (!selecting && (drag < -60 || (drag < -16 && velocity < -250))) {
-            close();
-          }
+      body: ScreenSwipe(
+        onLeft: () async {
+          if (!selecting) close();
         },
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: SearchField(
-                hint: 'Search properties',
-                onChanged: (value) =>
-                    setState(() => query = value.trim().toLowerCase()),
-              ),
-            ),
-            Expanded(
-              child: PgAsync(
-                value: properties,
-                retry: () => ref.invalidate(propertiesProvider),
-                placeholder: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    for (var i = 0; i < 4; i++)
-                      const PgCard(child: PgSkeleton(height: 52)),
-                  ],
-                ),
-                data: (items) {
-                  final visible = items
-                      .where(
-                        (item) => '${item.name} ${item.city ?? ''} ${item.type}'
-                            .toLowerCase()
-                            .contains(query),
-                      )
-                      .toList();
-                  if (visible.isEmpty) {
-                    return Center(
-                      child: Text(
-                        items.isEmpty
-                            ? 'Add your first property to get started.'
-                            : 'No properties match your search.',
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                  child: Material(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Your properties',
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(color: scheme.onPrimaryContainer),
+                          ),
+                          const SizedBox(height: 12),
+                          SearchField(
+                            hint: 'Search by name or city',
+                            onChanged: search,
+                          ),
+                        ],
                       ),
-                    );
-                  }
-                  final activeIndex = visible.indexWhere(
-                    (item) => item.id == selected,
-                  );
-                  if (activeIndex > 0) {
-                    visible.insert(0, visible.removeAt(activeIndex));
-                  }
-                  return ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 92),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    itemCount: visible.length,
-                    itemBuilder: (context, index) {
-                      final property = visible[index];
-                      final active = property.id == selected;
-                      return PgCard(
-                        padding: EdgeInsets.zero,
-                        child: ListTile(
-                          selected: active,
-                          enabled: !selecting,
-                          leading: const CircleAvatar(
-                            child: Icon(Icons.apartment),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: PgCard(
+                    padding: EdgeInsets.zero,
+                    child: ListTile(
+                      selected: selected == null,
+                      leading: const Icon(Icons.domain_outlined),
+                      title: const Text('All properties'),
+                      trailing: selected == null
+                          ? const Icon(Icons.check_circle)
+                          : null,
+                      onTap: selecting ? null : () => select(null),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: PgAsync(
+                    value: ref.watch(provider),
+                    retry: () => ref.invalidate(provider),
+                    placeholder: ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      children: [
+                        for (var i = 0; i < 4; i++)
+                          const PgCard(child: PgSkeleton(height: 52)),
+                      ],
+                    ),
+                    data: (results) {
+                      final items = results.items;
+                      if (items.isEmpty && page == 1) {
+                        return Center(
+                          child: Text(
+                            query.isEmpty
+                                ? 'Add your first property to get started.'
+                                : 'No properties match your search.',
                           ),
-                          title: Text(property.name),
-                          subtitle: Text(
-                            [
-                              property.type,
-                              if (property.city?.isNotEmpty == true)
-                                property.city!,
-                            ].join(' · '),
-                          ),
-                          trailing: Icon(
-                            active ? Icons.check_circle : Icons.chevron_right,
-                          ),
-                          onTap: () => select(property.id),
-                        ),
+                        );
+                      }
+                      return ListView.builder(
+                        key: ValueKey((query, page)),
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 92),
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        itemCount: items.length + 1,
+                        itemBuilder: (context, index) {
+                          if (index == items.length) {
+                            if (page == 1 && !results.hasMore) {
+                              return const SizedBox.shrink();
+                            }
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                TextButton(
+                                  onPressed: page > 1 && !selecting
+                                      ? () => setState(() => page--)
+                                      : null,
+                                  child: const Text('Previous'),
+                                ),
+                                Text('Page $page'),
+                                TextButton(
+                                  onPressed: results.hasMore && !selecting
+                                      ? () => setState(() => page++)
+                                      : null,
+                                  child: const Text('Next'),
+                                ),
+                              ],
+                            );
+                          }
+                          final property = items[index];
+                          final active = property.id == selected;
+                          return PgCard(
+                            padding: EdgeInsets.zero,
+                            child: ListTile(
+                              selected: active,
+                              selectedTileColor: scheme.primaryContainer,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              enabled: !selecting,
+                              leading: CircleAvatar(
+                                backgroundColor: scheme.primaryContainer,
+                                foregroundColor: scheme.onPrimaryContainer,
+                                child: const Icon(Icons.apartment_outlined),
+                              ),
+                              title: Text(property.name),
+                              subtitle: Text(
+                                [
+                                  property.type.replaceAll('_', ' '),
+                                  if (property.city?.isNotEmpty == true)
+                                    property.city!,
+                                ].join(' · '),
+                              ),
+                              trailing: Icon(
+                                active
+                                    ? Icons.check_circle
+                                    : Icons.chevron_right,
+                              ),
+                              onTap: () => select(property.id),
+                            ),
+                          );
+                        },
                       );
                     },
-                  );
-                },
-              ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -447,7 +507,7 @@ class _PropertyFormState extends ConsumerState<PropertyFormScreen> {
   }
 
   Future<void> save() async {
-    if (!form.currentState!.validate()) return;
+    if (busy || !form.currentState!.validate()) return;
     setState(() => busy = true);
     try {
       final body = <String, dynamic>{
@@ -461,6 +521,7 @@ class _PropertyFormState extends ConsumerState<PropertyFormScreen> {
           .createProperty(body);
       await ref.read(selectedPropertyProvider.notifier).select(property.id);
       ref.invalidate(propertiesProvider);
+      ref.invalidate(propertyPickerProvider);
       ref.invalidate(roomsProvider);
       ref.invalidate(dashboardProvider);
       if (mounted) context.go('/property');
@@ -472,83 +533,208 @@ class _PropertyFormState extends ConsumerState<PropertyFormScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: const PgHeader(title: 'Add property'),
-    body: Form(
-      key: form,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          PgField(
-            'Property name',
-            controller: fields['name'],
-            validator: requiredText,
-          ),
-          PgField(
-            'Owner name',
-            controller: fields['ownerName'],
-            validator: requiredText,
-          ),
-          DropdownButtonFormField<String>(
-            initialValue: type,
-            decoration: const InputDecoration(labelText: 'Property type'),
-            items:
-                [
-                      'PG',
-                      'HOSTEL',
-                      'CO_LIVING',
-                      'FLAT',
-                      'APARTMENT',
-                      'RK',
-                      'OTHER',
-                    ]
-                    .map(
-                      (v) => DropdownMenuItem(
-                        value: v,
-                        child: Text(v.replaceAll('_', ' ')),
-                      ),
+  Widget build(BuildContext context) {
+    final locations =
+        ref.watch(propertyLocationsProvider).asData?.value ??
+        const <String, List<String>>{};
+    return Scaffold(
+      appBar: const PgHeader(title: 'Add property'),
+      body: Form(
+        key: form,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            PgField(
+              'Property name',
+              controller: fields['name'],
+              validator: requiredText,
+            ),
+            PgField(
+              'Owner name',
+              controller: fields['ownerName'],
+              validator: requiredText,
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: type,
+              decoration: const InputDecoration(labelText: 'Property type'),
+              items:
+                  [
+                        'PG',
+                        'HOSTEL',
+                        'CO_LIVING',
+                        'FLAT',
+                        'APARTMENT',
+                        'RK',
+                        'OTHER',
+                      ]
+                      .map(
+                        (v) => DropdownMenuItem(
+                          value: v,
+                          child: Text(v.replaceAll('_', ' ')),
+                        ),
+                      )
+                      .toList(),
+              onChanged: (v) => setState(() => type = v!),
+            ),
+            const SizedBox(height: 12),
+            PgField(
+              'Address',
+              controller: fields['addressLine1'],
+              validator: requiredText,
+            ),
+            ValueListenableBuilder(
+              valueListenable: fields['state']!,
+              builder: (context, state, _) {
+                final region = locations.keys
+                    .where(
+                      (key) =>
+                          key.toLowerCase() == state.text.trim().toLowerCase(),
                     )
-                    .toList(),
-            onChanged: (v) => setState(() => type = v!),
-          ),
-          const SizedBox(height: 12),
-          PgField(
-            'Address',
-            controller: fields['addressLine1'],
-            validator: requiredText,
-          ),
-          PgField('City', controller: fields['city'], validator: requiredText),
-          PgField(
-            'State',
-            controller: fields['state'],
-            validator: requiredText,
-          ),
-          PgField(
-            'Pincode',
-            controller: fields['pincode'],
-            keyboardType: TextInputType.number,
-            validator: (v) => RegExp(r'^[1-9][0-9]{5}$').hasMatch(v ?? '')
-                ? null
-                : 'Enter a 6-digit pincode',
-          ),
-          PgField(
-            'Contact phone',
-            controller: fields['contactPhone'],
-            keyboardType: TextInputType.phone,
-            validator: (v) =>
-                (v == null || v.isEmpty) ? null : mobileValidator(v),
-          ),
-          PgField(
-            'Contact email',
-            controller: fields['contactEmail'],
-            keyboardType: TextInputType.emailAddress,
-          ),
-          FilledButton(
-            onPressed: busy ? null : save,
-            child: Text(busy ? 'Saving…' : 'Add property'),
-          ),
-        ],
+                    .firstOrNull;
+                return Column(
+                  children: [
+                    _PropertyLocationField(
+                      label: 'State or union territory',
+                      controller: fields['state']!,
+                      options: locations.keys.toList(),
+                      enabled: !busy,
+                    ),
+                    _PropertyLocationField(
+                      label: 'City',
+                      controller: fields['city']!,
+                      options: region == null
+                          ? (locations.values
+                                .expand((cities) => cities)
+                                .toList()
+                              ..sort())
+                          : locations[region]!,
+                      enabled: !busy,
+                    ),
+                  ],
+                );
+              },
+            ),
+            PgField(
+              'Pincode',
+              controller: fields['pincode'],
+              keyboardType: TextInputType.number,
+              validator: (v) => RegExp(r'^[1-9][0-9]{5}$').hasMatch(v ?? '')
+                  ? null
+                  : 'Enter a 6-digit pincode',
+            ),
+            PgField(
+              'Contact phone',
+              controller: fields['contactPhone'],
+              keyboardType: TextInputType.phone,
+              validator: (v) =>
+                  (v == null || v.isEmpty) ? null : mobileValidator(v),
+            ),
+            PgField(
+              'Contact email',
+              controller: fields['contactEmail'],
+              keyboardType: TextInputType.emailAddress,
+            ),
+            FilledButton(
+              onPressed: busy ? null : save,
+              child: Text(busy ? 'Saving…' : 'Add property'),
+            ),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+class _PropertyLocationField extends StatelessWidget {
+  const _PropertyLocationField({
+    required this.label,
+    required this.controller,
+    required this.options,
+    required this.enabled,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final List<String> options;
+  final bool enabled;
+
+  Future<void> pick(BuildContext context) async {
+    var search = '';
+    final value = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final matching = options
+              .where((name) => name.toLowerCase().contains(search))
+              .toList();
+          return SafeArea(
+            child: AnimatedPadding(
+              duration: const Duration(milliseconds: 180),
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SizedBox(
+                height: MediaQuery.sizeOf(context).height * .47,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: SearchField(
+                        hint: 'Search ${label.toLowerCase()}',
+                        onChanged: (value) => setSheetState(
+                          () => search = value.trim().toLowerCase(),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: matching.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'No matches. You can enter a place directly.',
+                              ),
+                            )
+                          : ListView.builder(
+                              itemCount: matching.length,
+                              itemBuilder: (context, index) => ListTile(
+                                title: Text(matching[index]),
+                                onTap: () =>
+                                    Navigator.pop(context, matching[index]),
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (context.mounted && value != null) controller.text = value;
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextFormField(
+      enabled: enabled,
+      controller: controller,
+      textCapitalization: TextCapitalization.words,
+      decoration: InputDecoration(
+        labelText: label,
+        suffixIcon: options.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Choose ${label.toLowerCase()}',
+                onPressed: enabled ? () => pick(context) : null,
+                icon: const Icon(Icons.expand_more),
+              ),
+      ),
+      validator: (value) => (value?.trim().length ?? 0) < 2
+          ? 'Enter ${label.toLowerCase()}'
+          : null,
     ),
   );
 }
@@ -561,31 +747,25 @@ class RoomFilterScreen extends ConsumerStatefulWidget {
 
 class _RoomFilterState extends ConsumerState<RoomFilterScreen> {
   String search = '';
+  late final Set<String> selected;
+
+  @override
+  void initState() {
+    super.initState();
+    selected = {...ref.read(roomFilterProvider)};
+  }
+
+  void toggle(String option) {
+    setState(() {
+      if (selected.remove(option)) return;
+      if (option == 'VACANT_BEDS') selected.remove('NO_VACANCY');
+      if (option == 'NO_VACANCY') selected.remove('VACANT_BEDS');
+      selected.add(option);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final selected = ref.watch(roomFilterProvider);
-    final groups = {
-      'Sharing type': [
-        'SINGLE',
-        'DOUBLE',
-        'TRIPLE',
-        'FOUR_SHARING',
-        'FIVE_SHARING',
-        'SIX_SHARING',
-        'SEVEN_SHARING',
-        'EIGHT_SHARING',
-        'NINE_SHARING',
-        'TEN_SHARING',
-      ],
-      'Room status': [
-        'AVAILABLE',
-        'OCCUPIED',
-        'PARTIALLY_OCCUPIED',
-        'UNDER_MAINTENANCE',
-      ],
-      'Vacancy': ['VACANT_BEDS', 'NO_VACANCY', 'PUBLISHED'],
-      'Gender': ['MALE', 'FEMALE', 'UNISEX'],
-    };
     return Scaffold(
       appBar: const PgHeader(title: 'Room filter'),
       body: Column(
@@ -600,7 +780,7 @@ class _RoomFilterState extends ConsumerState<RoomFilterScreen> {
           Expanded(
             child: ListView(
               children: [
-                for (final entry in groups.entries) ...[
+                for (final entry in roomFilterGroups.entries) ...[
                   Padding(
                     padding: const EdgeInsets.all(16),
                     child: Text(
@@ -613,9 +793,7 @@ class _RoomFilterState extends ConsumerState<RoomFilterScreen> {
                       CheckboxListTile(
                         title: Text(option.replaceAll('_', ' ')),
                         value: selected.contains(option),
-                        onChanged: (_) => ref
-                            .read(roomFilterProvider.notifier)
-                            .toggle(option),
+                        onChanged: (_) => toggle(option),
                       ),
                 ],
               ],
@@ -628,15 +806,17 @@ class _RoomFilterState extends ConsumerState<RoomFilterScreen> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () =>
-                          ref.read(roomFilterProvider.notifier).clear(),
+                      onPressed: () => setState(selected.clear),
                       child: const Text('Clear all'),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton(
-                      onPressed: () => context.pop(),
+                      onPressed: () {
+                        ref.read(roomFilterProvider.notifier).set(selected);
+                        context.pop();
+                      },
                       child: const Text('Apply'),
                     ),
                   ),

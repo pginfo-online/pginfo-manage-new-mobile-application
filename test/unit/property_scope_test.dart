@@ -16,6 +16,7 @@ class FakeRepository extends PgRepository {
     int limit = 20,
     String search = '',
     String? floor,
+    Set<String> filters = const {},
   }) async => [
     Room(
       id: propertyId,

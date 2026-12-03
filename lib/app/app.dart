@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../core/design_system/theme.dart';
 import 'di/providers.dart';
 import '../shared/components/common.dart';
+import '../shared/components/screen_swipe.dart';
 import '../features/authentication/presentation/login_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/property/presentation/property_screens.dart';
@@ -80,7 +81,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/properties/select',
-        builder: (context, state) => const PropertySelectScreen(),
+        pageBuilder: (context, state) =>
+            _workspacePage(context, state, const PropertySelectScreen()),
       ),
       GoRoute(
         path: '/organizations/select',
@@ -88,16 +90,21 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/properties/new',
-        builder: (context, state) => const PropertyFormScreen(),
+        pageBuilder: (context, state) =>
+            _workspacePage(context, state, const PropertyFormScreen()),
       ),
       GoRoute(
         path: '/rooms/new',
-        builder: (context, state) => const RedesignedRoomFormScreen(),
+        pageBuilder: (context, state) =>
+            _workspacePage(context, state, const RedesignedRoomFormScreen()),
       ),
       GoRoute(
         path: '/rooms/:id/edit',
-        builder: (context, state) =>
-            RedesignedRoomFormScreen(id: state.pathParameters['id']),
+        pageBuilder: (context, state) => _workspacePage(
+          context,
+          state,
+          RedesignedRoomFormScreen(id: state.pathParameters['id']),
+        ),
       ),
       GoRoute(
         path: '/rooms/filter',
@@ -110,9 +117,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/tenants/new',
-        builder: (context, state) => AddTenantScreen(
-          initialRoomId: state.uri.queryParameters['roomId'],
-          initialBedId: state.uri.queryParameters['bedId'],
+        pageBuilder: (context, state) => _workspacePage(
+          context,
+          state,
+          AddTenantScreen(
+            initialRoomId: state.uri.queryParameters['roomId'],
+            initialBedId: state.uri.queryParameters['bedId'],
+          ),
         ),
       ),
       GoRoute(
@@ -126,7 +137,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/profile',
-        builder: (context, state) => const ProfileScreen(),
+        pageBuilder: (context, state) => _workspacePage(
+          context,
+          state,
+          ProfileScreen(swipeToClose: state.extra == ScreenSwipeDirection.left),
+        ),
       ),
       GoRoute(
         path: '/search',
@@ -134,16 +149,63 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/action/:name',
-        builder: (context, state) => ActionScreen(
-          name: state.pathParameters['name']!,
-          query: state.uri.queryParameters,
-        ),
+        pageBuilder: (context, state) {
+          final name = state.pathParameters['name']!;
+          final screen = ActionScreen(
+            name: name,
+            query: state.uri.queryParameters,
+          );
+          return (name == 'team' || name == 'lead') &&
+                  !state.uri.queryParameters.containsKey('id')
+              ? _workspacePage(context, state, screen)
+              : MaterialPage(key: state.pageKey, child: screen);
+        },
       ),
     ],
   );
   ref.onDispose(router.dispose);
   return router;
 });
+
+Page<void> _workspacePage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) {
+  final direction = state.extra;
+  if (MediaQuery.disableAnimationsOf(context)) {
+    return NoTransitionPage(key: state.pageKey, child: child);
+  }
+  final offset = switch (direction) {
+    ScreenSwipeDirection.left => const Offset(1, 0),
+    ScreenSwipeDirection.right => const Offset(-1, 0),
+    _ => const Offset(.08, 0),
+  };
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 230),
+    reverseTransitionDuration: const Duration(milliseconds: 190),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+        SlideTransition(
+          position: animation.drive(
+            Tween(
+              begin: offset,
+              end: Offset.zero,
+            ).chain(CurveTween(curve: Curves.easeOutCubic)),
+          ),
+          textDirection: direction is ScreenSwipeDirection
+              ? TextDirection.ltr
+              : Directionality.of(context),
+          child: direction is ScreenSwipeDirection
+              ? child
+              : FadeTransition(
+                  opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
+                  child: child,
+                ),
+        ),
+  );
+}
 
 class PgInfoApp extends ConsumerWidget {
   const PgInfoApp({super.key});

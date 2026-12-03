@@ -8,7 +8,7 @@ import '../../../app/di/providers.dart';
 import '../../../core/design_system/theme.dart';
 import '../../../shared/components/common.dart';
 import '../../../shared/models/models.dart';
-import 'property_screens.dart';
+import 'property_food_menu.dart';
 
 class PropertyDashboardScreen extends ConsumerStatefulWidget {
   const PropertyDashboardScreen({super.key});
@@ -32,8 +32,6 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
     final properties =
         ref.watch(propertiesProvider).asData?.value ?? <Property>[];
     final property = properties.where((p) => p.id == propertyId).firstOrNull;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return DefaultTabController(
       length: 4,
       child: Scaffold(
@@ -53,11 +51,9 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
         ),
         floatingActionButton: propertyId == null
             ? null
-            : FloatingActionButton(
-                backgroundColor: PgTheme.blue,
-                foregroundColor: Colors.white,
+            : PgAddButton(
+                label: 'Add room',
                 onPressed: () => context.push('/rooms/new'),
-                child: const Icon(Icons.add),
               ),
         body: propertyId == null
             ? Center(
@@ -71,13 +67,9 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
                   _roomTab(propertyId, property, rooms),
                   _listingTab(propertyId),
                   _complaintTab(propertyId),
-                  Center(
-                    child: Text(
-                      'No food service data is available for this property.',
-                      style: TextStyle(
-                        color: isDark ? Colors.white70 : Colors.black87,
-                      ),
-                    ),
+                  PropertyFoodMenu(
+                    key: ValueKey(propertyId),
+                    propertyId: propertyId,
                   ),
                 ],
               ),
@@ -91,44 +83,11 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
     AsyncValue<List<Room>> roomValue,
   ) {
     final floor = ref.watch(roomFloorProvider);
-    final filters = ref.watch(roomFilterProvider);
     final rooms = roomValue.asData?.value;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final visible =
-        rooms
-            ?.where(
-              (room) =>
-                  (!filters.contains('VACANT_BEDS') ||
-                      room.beds.any(room.canAssignBed)) &&
-                  (!filters.contains('NO_VACANCY') ||
-                      !room.beds.any(room.canAssignBed)) &&
-                  (!filters.contains('PUBLISHED') || room.isPublished) &&
-                  (!filters.any(
-                        (f) => const [
-                          'AVAILABLE',
-                          'OCCUPIED',
-                          'PARTIALLY_OCCUPIED',
-                          'UNDER_MAINTENANCE',
-                        ].contains(f),
-                      ) ||
-                      filters.contains(room.status)) &&
-                  (!filters.contains('MALE') &&
-                          !filters.contains('FEMALE') &&
-                          !filters.contains('UNISEX') ||
-                      filters.contains(room.gender)) &&
-                  (!filters.any(
-                        (f) =>
-                            f.endsWith('_SHARING') ||
-                            ['SINGLE', 'DOUBLE', 'TRIPLE'].contains(f),
-                      ) ||
-                      filters.contains(room.sharingType)),
-            )
-            .toList() ??
-        <Room>[];
-
     return RefreshIndicator(
-      color: PgTheme.blue,
+      color: Theme.of(context).colorScheme.primary,
       onRefresh: () async {
         await Future.wait([
           ref.read(roomsProvider.notifier).refresh(),
@@ -232,7 +191,7 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
                 ),
               ),
             ),
-          if (rooms != null && visible.isEmpty)
+          if (rooms != null && rooms.isEmpty)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(32),
@@ -247,12 +206,12 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
               ),
             ),
           SliverList.builder(
-            itemCount: visible.length,
+            itemCount: rooms?.length ?? 0,
             itemBuilder: (context, index) => Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: RoomDashboardCard(
-                key: ValueKey(visible[index].id),
-                room: visible[index],
+                key: ValueKey(rooms![index].id),
+                room: rooms[index],
               ),
             ),
           ),
@@ -483,9 +442,7 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
             child: Align(
               alignment: Alignment.centerRight,
               child: Container(
-                color: isDark
-                    ? const Color(0xff161926)
-                    : const Color(0xfff3f4f8),
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
                 width: actionWidth,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -561,9 +518,11 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
                                 child: room.images.isEmpty
                                     ? ColoredBox(
                                         color: headerBg,
-                                        child: const Icon(
+                                        child: Icon(
                                           Icons.bed_outlined,
-                                          color: PgTheme.blue,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
                                         ),
                                       )
                                     : Image.network(
@@ -571,9 +530,11 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
                                         fit: BoxFit.cover,
                                         errorBuilder: (_, _, _) => ColoredBox(
                                           color: headerBg,
-                                          child: const Icon(
+                                          child: Icon(
                                             Icons.bed_outlined,
-                                            color: PgTheme.blue,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
                                           ),
                                         ),
                                       ),
@@ -605,9 +566,9 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
                               ),
                             ),
                             IconButton(
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.more_vert,
-                                color: PgTheme.blue,
+                                color: Theme.of(context).colorScheme.primary,
                               ),
                               onPressed: () => settle(slide.value < .5),
                             ),
@@ -737,10 +698,12 @@ void showRoomDetailsSheet(
                               child: room.images.isEmpty
                                   ? ColoredBox(
                                       color: PgTheme.subtleHeaderBg(context),
-                                      child: const Icon(
+                                      child: Icon(
                                         Icons.bed,
                                         size: 50,
-                                        color: PgTheme.blue,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
                                       ),
                                     )
                                   : Image.network(
@@ -770,8 +733,10 @@ void showRoomDetailsSheet(
                                   room.isDisabledForRent
                                       ? 'Rent disabled'
                                       : '${room.beds.where(room.canAssignBed).length} beds available',
-                                  style: const TextStyle(
-                                    color: PgTheme.blue,
+                                  style: TextStyle(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
