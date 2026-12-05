@@ -12,7 +12,7 @@ This guide details the release specifications, generated assets, and step-by-ste
 | **Package Name / Application ID** | `com.pginfo.onlinee` |
 | **Version** | `1.0.0` (Version Code `1`) |
 | **Production AAB Location** | `mobile/release/PGinfo_v1.0.0_release.aab` (and `mobile/build/app/outputs/bundle/release/app-release.aab`) |
-| **Backend API Base URL** | `https://pginfo.space/api/v1` |
+| **Backend API Base URL** | `https://api.payindia.studio/api/v1` |
 | **Signing Keystore** | `mobile/android/keystores/pginfo-upload-new.jks` |
 | **Key Alias** | `upload` |
 | **Key & Store Password** | `pginfo2030` |
@@ -108,6 +108,6 @@ To increment versions and rebuild a new `.aab`:
 2. Run:
    ```cmd
    cd mobile
-   flutter build appbundle --release --dart-define=API_BASE_URL=https://pginfo.space/api/v1
+   flutter build appbundle --release --dart-define=API_BASE_URL=https://api.payindia.studio/api/v1
    ```
 3. The new bundle will be at `mobile/build/app/outputs/bundle/release/app-release.aab`.
