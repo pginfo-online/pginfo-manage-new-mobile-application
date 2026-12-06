@@ -114,7 +114,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
             indicatorColor: Colors.white,
             indicatorWeight: 3,
             labelColor: Colors.white,
-            unselectedLabelColor: Color(0xffb9c5fa),
+            unselectedLabelColor: Colors.white70,
             tabs: [
               Tab(text: "Bird's Eye View"),
               Tab(text: 'Financials'),
@@ -220,7 +220,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                 return _panel(
                   Row(
                     children: [
-                      const Icon(Icons.show_chart, color: PgTheme.brand),
+                      Icon(Icons.show_chart, color: colors.primary),
                       const SizedBox(width: 12),
                       const Expanded(
                         child: Text(
@@ -382,8 +382,8 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
               Colors.orange,
             ),
             _line('$window Profit', _r(f, 'monthProfitPaise'), _green),
-            _line('Potential Rent', _r(f, 'potentialRentPaise'), PgTheme.brand),
-            _line('Active Tenants', '${_n(op, 'activeTenants')}', PgTheme.brand),
+            _line('Potential Rent', _r(f, 'potentialRentPaise'), colors.primary),
+            _line('Active Tenants', '${_n(op, 'activeTenants')}', colors.primary),
             _line(
               'Notice Period Tenants',
               '${_n(op, 'noticePeriodTenants')}',
@@ -392,10 +392,10 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
             _line(
               'Current Bookings',
               '${_n(op, 'currentBookings')}',
-              PgTheme.brand,
+              colors.primary,
             ),
-            _line('Total Rooms', '${_n(op, 'totalRooms')}', PgTheme.brand),
-            _line('Active Leads', '${_n(op, 'activeLeads')}', PgTheme.brand),
+            _line('Total Rooms', '${_n(op, 'totalRooms')}', colors.primary),
+            _line('Active Leads', '${_n(op, 'activeLeads')}', colors.primary),
             _line('Active Complaints', '${_n(op, 'pendingComplaints')}', _red),
           ],
         ),
@@ -431,7 +431,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
           ],
         ),
         _chart('Live Dues', [
-          ('Total dues', _n(f, 'outstandingBalancePaise'), PgTheme.brand),
+          ('Total dues', _n(f, 'outstandingBalancePaise'), colors.primary),
           ('Overdue', _n(f, 'overdueDuesPaise'), _red),
           ('Due today', _n(f, 'todayDuesPaise'), Colors.orange),
           ('Due this week', _n(f, 'weekDuesPaise'), _green),
@@ -484,7 +484,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
           ),
         ),
         _chart('Collection Status', [
-          ('Period dues', _n(f, 'monthOutstandingPaise'), PgTheme.brand),
+          ('Period dues', _n(f, 'monthOutstandingPaise'), colors.primary),
           ('Past dues', _n(f, 'pastDuesPaise'), const Color(0xffdbe8f7)),
         ], money: true),
       ],
@@ -567,7 +567,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                       _line(
                         'Available',
                         '${_n(op, 'availableBeds')}',
-                        PgTheme.brand,
+                        colors.primary,
                       ),
                     ],
                   ),
@@ -584,7 +584,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
             _line(
               'Average rent per bed',
               total == 0 ? '₹0' : rupees(_n(f, 'potentialRentPaise') / total),
-              PgTheme.brand,
+              colors.primary,
             ),
             _line(
               'Average revenue per bed',
@@ -619,7 +619,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
       _chart('Tenant Journey', [
         ('Move-ins', _n(op, 'periodMoveIns'), _green),
         ('Move-outs', _n(op, 'periodMoveOuts'), _red),
-        ('Upcoming move-ins', _n(op, 'upcomingMoveIns'), PgTheme.brand),
+        ('Upcoming move-ins', _n(op, 'upcomingMoveIns'), colors.primary),
       ]),
       _panel(
         Column(
@@ -834,7 +834,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                     ),
                   ],
                 ),
-                for (final row in rows) _line(row.$1, row.$2, PgTheme.brand),
+                for (final row in rows) _line(row.$1, row.$2, colors.primary),
               ],
             ),
           ),

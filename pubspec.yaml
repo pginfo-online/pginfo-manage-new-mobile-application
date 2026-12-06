@@ -49,6 +49,7 @@ dependencies:
   sentry: 9.9.0
   pdf: ^3.13.1
   printing: ^5.15.1
+  geolocator: ^14.0.0
 dev_dependencies:
   integration_test:
     sdk: flutter
@@ -80,6 +81,9 @@ flutter:
   assets:
     - assets/images/pginfo-logo.png
     - assets/images/main.png
+    - assets/images/explore-promo-banner.png
+    - assets/images/explore-hero-light.jpg
+    - assets/images/explore-hero-dark.jpg
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

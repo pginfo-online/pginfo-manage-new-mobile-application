@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/di/providers.dart';
+import '../../../core/design_system/theme.dart';
 import '../../../core/network/api_client.dart';
 import '../otp_challenge.dart';
 
@@ -22,10 +24,10 @@ class PhoneOtpForm extends ConsumerStatefulWidget {
   final Future<void> Function() onAuthenticated;
 
   @override
-  ConsumerState<PhoneOtpForm> createState() => _PhoneOtpFormState();
+  ConsumerState<PhoneOtpForm> createState() => PhoneOtpFormState();
 }
 
-class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
+class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   static const _phoneHint = MethodChannel(
     'com.pginfo.onlinee/phone_number_hint',
   );
@@ -61,6 +63,16 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
     _verifyAt,
   ].any((deadline) => _remaining(deadline) > 0);
 
+  /// Allows the parent [LoginScreen] back button to step back from OTP entry
+  /// to the mobile number step cleanly.
+  bool handleBack() {
+    if (_challenge != null) {
+      _changeNumber();
+      return true;
+    }
+    return false;
+  }
+
   int _remaining(DateTime? deadline) {
     final milliseconds =
         deadline?.difference(DateTime.now()).inMilliseconds ?? 0;
@@ -71,6 +83,14 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   void initState() {
     super.initState();
     if (_canSuggestPhone) _sms.setMethodCallHandler(_onSms);
+  }
+
+  @override
+  void didUpdateWidget(covariant PhoneOtpForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.purpose != widget.purpose) {
+      _changeNumber();
+    }
   }
 
   Future<void> _onSms(MethodCall call) async {
@@ -325,8 +345,43 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
     });
   }
 
+  void _showLegalSheet(String title) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'By continuing on PgInfo, you agree to receive a one-time SMS verification code for secure authentication and to abide by PgInfo platform guidelines.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  height: 1.45,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final challenge = _challenge;
     final expirySeconds = _remaining(_expiresAt);
     final resendSeconds = _remaining(_resendAt);
@@ -341,96 +396,314 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (challenge == null) ...[
-              const Text(
-                'We’ll send an SMS code to verify your mobile number.',
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _mobile,
-                enabled: !_busy,
-                keyboardType: TextInputType.phone,
-                autofillHints: const [AutofillHints.telephoneNumber],
-                decoration: const InputDecoration(
-                  labelText: 'Mobile number',
-                  prefixText: '+91  ',
-                  hintText: '10-digit mobile number',
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      challenge == null
+                          ? (_register
+                              ? 'Create your workspace'
+                              : 'Enter your personal number')
+                          : 'Enter verification code',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      challenge == null
+                          ? (_register
+                              ? 'Set up your PG workspace with mobile OTP'
+                              : 'So we can get you in PgInfo')
+                          : 'Code sent to +91 ${challenge.maskedMobile}',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 40),
+                    if (challenge == null) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            height: 52,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: BoxDecoration(
+                              color: dark
+                                  ? const Color(0xff1c1c21)
+                                  : scheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(12),
+                              border: dark
+                                  ? Border.all(
+                                      color: PgTheme.darkOutlineVariant,
+                                    )
+                                  : null,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '+91',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Semantics(
+                              label: 'Mobile number',
+                              child: TextFormField(
+                                key: const ValueKey('otp-mobile-field'),
+                                controller: _mobile,
+                                enabled: !_busy,
+                                autofocus: true,
+                                keyboardType: TextInputType.phone,
+                                autofillHints: const [
+                                  AutofillHints.telephoneNumber,
+                                ],
+                                cursorColor: dark
+                                    ? const Color(0xffff9f43)
+                                    : scheme.primary,
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.4,
+                                  color: scheme.onSurface,
+                                ),
+                                decoration: InputDecoration(
+                                  filled: false,
+                                  hintText: '9876543210',
+                                  hintStyle: theme.textTheme.headlineSmall
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 1.4,
+                                        color: scheme.onSurfaceVariant
+                                            .withValues(alpha: 0.4),
+                                      ),
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  errorBorder: InputBorder.none,
+                                  focusedErrorBorder: InputBorder.none,
+                                  disabledBorder: InputBorder.none,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    vertical: 10,
+                                  ),
+                                ),
+                                validator: (value) =>
+                                    normalizeIndianPhone(value ?? '') == null
+                                    ? 'Enter a valid 10-digit Indian mobile number'
+                                    : null,
+                                onFieldSubmitted: (_) =>
+                                    _requestCode(resend: false),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_register) ...[
+                        const SizedBox(height: 24),
+                        _registrationField('Your name', _name, min: 1),
+                        _registrationField(
+                          'Organization name',
+                          _organization,
+                          min: 2,
+                        ),
+                      ],
+                      if (_canSuggestPhone) ...[
+                        const SizedBox(height: 16),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: _busy || _requestingHint
+                                ? null
+                                : _suggestPhoneNumber,
+                            style: TextButton.styleFrom(
+                              foregroundColor: scheme.onSurfaceVariant,
+                              minimumSize: const Size(48, 48),
+                            ),
+                            icon: const Icon(Icons.sim_card_outlined, size: 18),
+                            label: const Text('Use a number from this device'),
+                          ),
+                        ),
+                      ],
+                      if (_phoneHintMessage case final message?)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            message,
+                            style: TextStyle(color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                    ] else ...[
+                      TextFormField(
+                        controller: _code,
+                        enabled: !_busy && expirySeconds > 0,
+                        autofocus: expirySeconds > 0,
+                        autofillHints: const [AutofillHints.oneTimeCode],
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.done,
+                        textAlign: TextAlign.center,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        cursorColor: dark
+                            ? const Color(0xffff9f43)
+                            : scheme.primary,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 12,
+                          color: scheme.onSurface,
+                        ),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(4),
+                        ],
+                        decoration: InputDecoration(
+                          labelText: '4-digit code',
+                          filled: true,
+                          fillColor: dark
+                              ? const Color(0xff16161a)
+                              : Colors.white,
+                          hintText: '• • • •',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: BorderSide(
+                              color: scheme.outlineVariant,
+                            ),
+                          ),
+                        ),
+                        validator: (value) => (value?.length ?? 0) == 4
+                            ? null
+                            : 'Enter the 4-digit code',
+                        onFieldSubmitted: (_) => _verifyCode(),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            expirySeconds > 0
+                                ? 'Expires in $minutes:$seconds'
+                                : 'Code expired',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: expirySeconds > 0
+                                  ? scheme.onSurfaceVariant
+                                  : scheme.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _busy ? null : _changeNumber,
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                            ),
+                            child: const Text('Change number'),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (_error case final message?) ...[
+                      const SizedBox(height: 12),
+                      Semantics(
+                        liveRegion: true,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.errorContainer.withValues(
+                              alpha: dark ? 0.55 : 0.75,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            message,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: dark
+                                  ? scheme.onErrorContainer
+                                  : scheme.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                validator: (value) => normalizeIndianPhone(value ?? '') == null
-                    ? 'Enter a valid 10-digit Indian mobile number'
-                    : null,
               ),
-              if (_register) ...[
-                const SizedBox(height: 12),
-                _registrationField('Your name', _name, min: 1),
-                _registrationField('Organization name', _organization, min: 2),
-              ],
-              if (_canSuggestPhone)
-                TextButton.icon(
-                  onPressed: _busy || _requestingHint
-                      ? null
-                      : _suggestPhoneNumber,
-                  icon: const Icon(Icons.sim_card_outlined),
-                  label: const Text('Use a number from this device'),
-                ),
-              if (_phoneHintMessage case final message?) Text(message),
-              const SizedBox(height: 12),
-            ] else ...[
-              Text('Code sent to +91 ${challenge.maskedMobile}'),
-              TextButton(
-                onPressed: _busy ? null : _changeNumber,
-                child: const Text('Change mobile number'),
-              ),
-              TextFormField(
-                controller: _code,
-                enabled: !_busy && expirySeconds > 0,
-                autofocus: expirySeconds > 0,
-                autofillHints: const [AutofillHints.oneTimeCode],
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                enableSuggestions: false,
-                autocorrect: false,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(4),
-                ],
-                decoration: const InputDecoration(
-                  labelText: '4-digit code',
-                  prefixIcon: Icon(Icons.sms_outlined),
-                ),
-                validator: (value) =>
-                    (value?.length ?? 0) == 4 ? null : 'Enter the 4-digit code',
-                onFieldSubmitted: (_) => _verifyCode(),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                expirySeconds > 0
-                    ? 'Expires in $minutes:$seconds'
-                    : 'Code expired',
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (_error case final message?) ...[
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  message,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            // Bottom legal disclaimer + full-width pill CTA button matching ref-1
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: RichText(
+                textAlign: TextAlign.center,
+                text: TextSpan(
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    height: 1.5,
+                  ),
+                  children: [
+                    const TextSpan(text: 'By continuing, you agree to our '),
+                    TextSpan(
+                      text: 'Terms',
+                      style: TextStyle(
+                        color: scheme.onSurface,
+                        decoration: TextDecoration.underline,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      recognizer: TapGestureRecognizer()
+                        ..onTap = () => _showLegalSheet('Terms of Service'),
+                    ),
+                    const TextSpan(text: ' & '),
+                    TextSpan(
+                      text: 'Privacy Policy',
+                      style: TextStyle(
+                        color: scheme.onSurface,
+                        decoration: TextDecoration.underline,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      recognizer: TapGestureRecognizer()
+                        ..onTap = () => _showLegalSheet('Privacy Policy'),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
-            ],
+            ),
+            const SizedBox(height: 16),
             if (challenge == null)
               FilledButton(
                 onPressed: _busy || _requestingHint || resendSeconds > 0
                     ? null
                     : () => _requestCode(resend: false),
+                style: FilledButton.styleFrom(
+                  backgroundColor: dark ? Colors.white : PgTheme.brand,
+                  foregroundColor: dark ? PgTheme.darkCanvas : Colors.white,
+                  disabledBackgroundColor: dark
+                      ? Colors.white.withValues(alpha: 0.3)
+                      : null,
+                  minimumSize: const Size(double.infinity, 54),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
                 child: Text(
                   _busy
                       ? 'Sending code…'
                       : resendSeconds > 0
                       ? 'Try again in ${resendSeconds}s'
-                      : 'Send code',
+                      : 'Get me in',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               )
             else ...[
@@ -438,6 +711,14 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                 onPressed: _busy || expirySeconds == 0 || verifySeconds > 0
                     ? null
                     : _verifyCode,
+                style: FilledButton.styleFrom(
+                  backgroundColor: dark ? Colors.white : PgTheme.brand,
+                  foregroundColor: dark ? PgTheme.darkCanvas : Colors.white,
+                  minimumSize: const Size(double.infinity, 54),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
                 child: Text(
                   _busy
                       ? 'Please wait…'
@@ -446,12 +727,20 @@ class _PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                       : _register
                       ? 'Verify and create account'
                       : 'Verify and sign in',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
+              const SizedBox(height: 6),
               TextButton(
                 onPressed: _busy || resendSeconds > 0
                     ? null
                     : () => _requestCode(resend: true),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
                 child: Text(
                   resendSeconds > 0
                       ? 'Resend in ${resendSeconds}s'

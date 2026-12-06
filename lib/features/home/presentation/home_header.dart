@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/di/providers.dart';
 import '../../../shared/components/common.dart';
+import '../../../shared/components/screen_swipe.dart';
 import '../../../core/design_system/theme.dart';
 
 class HomeHeader extends ConsumerWidget {
@@ -19,7 +20,15 @@ class HomeHeader extends ConsumerWidget {
         : ref.watch(dashboardPropertyNameProvider(selected)).value ??
               'Select property';
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    return ScreenSwipe(
+      onRight: () async {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/explore', extra: ScreenSwipeDirection.right);
+        }
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -27,9 +36,14 @@ class HomeHeader extends ConsumerWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: dark
-                ? const [Color(0xff392739), Color(0xff573358)]
+                ? const [Color(0xff141418), Color(0xff0b0b0d)]
                 : const [Color(0xff4a2d4b), PgTheme.brandStrong],
           ),
+          border: dark
+              ? const Border(
+                  bottom: BorderSide(color: PgTheme.darkOutlineVariant),
+                )
+              : null,
           borderRadius: const BorderRadius.vertical(
             bottom: Radius.circular(24),
           ),
@@ -84,6 +98,21 @@ class HomeHeader extends ConsumerWidget {
                         ),
                         IconButton(
                           color: Colors.white,
+                          tooltip: 'Explore listings',
+                          onPressed: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go(
+                                '/explore',
+                                extra: ScreenSwipeDirection.right,
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.travel_explore_rounded),
+                        ),
+                        IconButton(
+                          color: Colors.white,
                           tooltip: 'Profile and settings',
                           onPressed: () => context.push('/profile'),
                           icon: const Icon(Icons.person_outline),
@@ -133,6 +162,7 @@ class HomeHeader extends ConsumerWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

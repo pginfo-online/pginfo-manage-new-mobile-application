@@ -19,6 +19,7 @@ const _sections = <String, List<_Shortcut>>{
     ('Reports', Icons.analytics_outlined, '/action/report'),
   ],
   'Property': [
+    ('Explore listings', Icons.travel_explore, '/explore'),
     ('Add room', Icons.bed_outlined, '/rooms/new'),
     ('Add property', Icons.apartment_outlined, '/properties/new'),
     ('Complaints', Icons.report_problem_outlined, '/action/complaints'),

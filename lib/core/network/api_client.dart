@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -263,6 +264,66 @@ class ApiClient {
       }),
     ),
   );
+  Future<dynamic> uploadFile(
+    String path, {
+    required String filePath,
+    required String filename,
+    String field = 'file',
+  }) async {
+    final (mime, ext) = await _detectImageMime(filePath, filename);
+    final safeName = filename.contains('.') ? filename : '$filename.$ext';
+    return _request(
+      () async => dio.post<dynamic>(
+        path,
+        data: FormData.fromMap({
+          field: await MultipartFile.fromFile(
+            filePath,
+            filename: safeName,
+            contentType: DioMediaType.parse(mime),
+          ),
+        }),
+      ),
+    );
+  }
+
+  Future<(String, String)> _detectImageMime(
+    String filePath,
+    String filename,
+  ) async {
+    try {
+      final file = File(filePath);
+      if (await file.exists()) {
+        final raf = await file.open();
+        try {
+          final header = await raf.read(12);
+          if (header.length >= 3 &&
+              header[0] == 0xff &&
+              header[1] == 0xd8 &&
+              header[2] == 0xff) {
+            return ('image/jpeg', 'jpg');
+          }
+          if (header.length >= 8 &&
+              header[0] == 0x89 &&
+              header[1] == 0x50 &&
+              header[2] == 0x4e &&
+              header[3] == 0x47) {
+            return ('image/png', 'png');
+          }
+          if (header.length >= 12 &&
+              ascii.decode(header.sublist(0, 4), allowInvalid: true) == 'RIFF' &&
+              ascii.decode(header.sublist(8, 12), allowInvalid: true) == 'WEBP') {
+            return ('image/webp', 'webp');
+          }
+        } finally {
+          await raf.close();
+        }
+      }
+    } catch (_) {}
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.png')) return ('image/png', 'png');
+    if (lower.endsWith('.webp')) return ('image/webp', 'webp');
+    return ('image/jpeg', 'jpg');
+  }
   Future<dynamic> put(String path, Map<String, dynamic> data) =>
       _request(() => dio.put<dynamic>(path, data: data));
 
@@ -275,9 +336,24 @@ class ApiClient {
       return (await call()).data;
     } on DioException catch (e) {
       final body = e.response?.data;
-      final message = body is Map
+      var message = body is Map
           ? (body['detail'] ?? body['message'] ?? body['title'])?.toString()
           : null;
+      if (body is Map && body['errors'] is List) {
+        final details = (body['errors'] as List)
+            .whereType<Map>()
+            .map((err) {
+              final field = err['field']?.toString().trim() ?? '';
+              final msg = err['message']?.toString().trim() ?? '';
+              if (msg.isEmpty) return '';
+              return field.isNotEmpty ? '$field: $msg' : msg;
+            })
+            .where((s) => s.isNotEmpty)
+            .toList();
+        if (details.isNotEmpty) {
+          message = details.join('\n');
+        }
+      }
       final code = body is Map ? (body['code'] ?? body['title']) : null;
       final bodyDelay = body is Map ? body['retryAfterSeconds'] : null;
       final seconds = bodyDelay is int

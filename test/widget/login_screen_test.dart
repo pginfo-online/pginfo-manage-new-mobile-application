@@ -10,9 +10,10 @@ void main() {
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: LoginScreen())),
     );
-    expect(find.text('Welcome to PgInfo'), findsOneWidget);
+    expect(find.text('Enter your personal number'), findsOneWidget);
     await tester.tap(find.text('New to PgInfo? Create account'));
     await tester.pump();
+    expect(find.text('Create your workspace'), findsOneWidget);
     expect(find.text('Organization name'), findsOneWidget);
     expect(find.text('Your name'), findsOneWidget);
   });

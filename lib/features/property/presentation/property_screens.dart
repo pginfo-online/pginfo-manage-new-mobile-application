@@ -541,104 +541,122 @@ class _PropertyFormState extends ConsumerState<PropertyFormScreen> {
       appBar: const PgHeader(title: 'Add property'),
       body: Form(
         key: form,
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
-          children: [
-            PgField(
-              'Property name',
-              controller: fields['name'],
-              validator: requiredText,
-            ),
-            PgField(
-              'Owner name',
-              controller: fields['ownerName'],
-              validator: requiredText,
-            ),
-            DropdownButtonFormField<String>(
-              initialValue: type,
-              decoration: const InputDecoration(labelText: 'Property type'),
-              items:
-                  [
-                        'PG',
-                        'HOSTEL',
-                        'CO_LIVING',
-                        'FLAT',
-                        'APARTMENT',
-                        'RK',
-                        'OTHER',
-                      ]
-                      .map(
-                        (v) => DropdownMenuItem(
-                          value: v,
-                          child: Text(v.replaceAll('_', ' ')),
-                        ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PgField(
+                'Property name',
+                controller: fields['name'],
+                validator: (v) => (v == null || v.trim().length < 2)
+                    ? 'Enter at least 2 characters'
+                    : null,
+              ),
+              PgField(
+                'Owner name',
+                controller: fields['ownerName'],
+                validator: (v) => (v == null || v.trim().length < 2)
+                    ? 'Enter at least 2 characters'
+                    : null,
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: type,
+                decoration: const InputDecoration(labelText: 'Property type'),
+                items:
+                    [
+                          'PG',
+                          'HOSTEL',
+                          'CO_LIVING',
+                          'FLAT',
+                          'APARTMENT',
+                          'RK',
+                          'OTHER',
+                        ]
+                        .map(
+                          (v) => DropdownMenuItem(
+                            value: v,
+                            child: Text(v.replaceAll('_', ' ')),
+                          ),
+                        )
+                        .toList(),
+                onChanged: (v) => setState(() => type = v!),
+              ),
+              const SizedBox(height: 12),
+              PgField(
+                'Address',
+                controller: fields['addressLine1'],
+                validator: (v) => (v == null || v.trim().length < 3)
+                    ? 'Enter at least 3 characters'
+                    : null,
+              ),
+              ValueListenableBuilder(
+                valueListenable: fields['state']!,
+                builder: (context, state, _) {
+                  final region = locations.keys
+                      .where(
+                        (key) =>
+                            key.toLowerCase() == state.text.trim().toLowerCase(),
                       )
-                      .toList(),
-              onChanged: (v) => setState(() => type = v!),
-            ),
-            const SizedBox(height: 12),
-            PgField(
-              'Address',
-              controller: fields['addressLine1'],
-              validator: requiredText,
-            ),
-            ValueListenableBuilder(
-              valueListenable: fields['state']!,
-              builder: (context, state, _) {
-                final region = locations.keys
-                    .where(
-                      (key) =>
-                          key.toLowerCase() == state.text.trim().toLowerCase(),
-                    )
-                    .firstOrNull;
-                return Column(
-                  children: [
-                    _PropertyLocationField(
-                      label: 'State or union territory',
-                      controller: fields['state']!,
-                      options: locations.keys.toList(),
-                      enabled: !busy,
-                    ),
-                    _PropertyLocationField(
-                      label: 'City',
-                      controller: fields['city']!,
-                      options: region == null
-                          ? (locations.values
-                                .expand((cities) => cities)
-                                .toList()
-                              ..sort())
-                          : locations[region]!,
-                      enabled: !busy,
-                    ),
-                  ],
-                );
-              },
-            ),
-            PgField(
-              'Pincode',
-              controller: fields['pincode'],
-              keyboardType: TextInputType.number,
-              validator: (v) => RegExp(r'^[1-9][0-9]{5}$').hasMatch(v ?? '')
-                  ? null
-                  : 'Enter a 6-digit pincode',
-            ),
-            PgField(
-              'Contact phone',
-              controller: fields['contactPhone'],
-              keyboardType: TextInputType.phone,
-              validator: (v) =>
-                  (v == null || v.isEmpty) ? null : mobileValidator(v),
-            ),
-            PgField(
-              'Contact email',
-              controller: fields['contactEmail'],
-              keyboardType: TextInputType.emailAddress,
-            ),
-            FilledButton(
-              onPressed: busy ? null : save,
-              child: Text(busy ? 'Saving…' : 'Add property'),
-            ),
-          ],
+                      .firstOrNull;
+                  return Column(
+                    children: [
+                      _PropertyLocationField(
+                        label: 'State or union territory',
+                        controller: fields['state']!,
+                        options: locations.keys.toList(),
+                        enabled: !busy,
+                      ),
+                      _PropertyLocationField(
+                        label: 'City',
+                        controller: fields['city']!,
+                        options: region == null
+                            ? (locations.values
+                                  .expand((cities) => cities)
+                                  .toList()
+                                ..sort())
+                            : locations[region]!,
+                        enabled: !busy,
+                      ),
+                    ],
+                  );
+                },
+              ),
+              PgField(
+                'Pincode',
+                controller: fields['pincode'],
+                keyboardType: TextInputType.number,
+                validator: (v) =>
+                    RegExp(r'^[1-9][0-9]{5}$').hasMatch((v ?? '').trim())
+                    ? null
+                    : 'Enter a 6-digit pincode',
+              ),
+              PgField(
+                'Contact phone',
+                controller: fields['contactPhone'],
+                keyboardType: TextInputType.phone,
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? null
+                    : mobileValidator(v.trim()),
+              ),
+              PgField(
+                'Contact email',
+                controller: fields['contactEmail'],
+                keyboardType: TextInputType.emailAddress,
+                validator: (v) {
+                  final t = v?.trim() ?? '';
+                  if (t.isEmpty) return null;
+                  return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t)
+                      ? null
+                      : 'Enter a valid email address';
+                },
+              ),
+              FilledButton(
+                onPressed: busy ? null : save,
+                child: Text(busy ? 'Saving…' : 'Add property'),
+              ),
+            ],
+          ),
         ),
       ),
     );

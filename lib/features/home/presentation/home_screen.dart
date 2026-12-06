@@ -35,6 +35,13 @@ class HomeScreen extends ConsumerWidget {
         const HomeHeader(contentWidth: _homeContentWidth),
         Expanded(
           child: ScreenSwipe(
+            onRightEdge: () async {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/explore', extra: ScreenSwipeDirection.right);
+              }
+            },
             onRight: () => context.push<void>(
               '/properties/select',
               extra: ScreenSwipeDirection.right,

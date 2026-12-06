@@ -7,6 +7,16 @@ import 'di/providers.dart';
 import '../shared/components/common.dart';
 import '../shared/components/screen_swipe.dart';
 import '../features/authentication/presentation/login_screen.dart';
+import '../features/listings/explore_screen.dart';
+import '../features/listings/buffets_screen.dart';
+import '../features/listings/listings_models.dart';
+import '../features/listings/search_screen.dart';
+import '../features/listings/properties_screen.dart';
+import '../features/listings/property_detail_screen.dart';
+import '../features/listings/listing_create.dart';
+import '../features/listings/listings_account.dart';
+import '../features/listings/my_listings_screen.dart';
+import '../features/listings/account_settings.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/property/presentation/property_screens.dart';
 import '../features/property/presentation/property_dashboard_screen.dart';
@@ -19,23 +29,187 @@ import '../features/tenants/presentation/add_tenant_screen.dart';
 import '../features/all/presentation/all_screen.dart';
 import '../features/all/presentation/action_screen.dart';
 
+String loginDestination(GoRouterState state) {
+  final target = state.uri.queryParameters['next'];
+  if (const {
+    '/listings/new',
+    '/listings/wishlist',
+    '/listings/link',
+    '/listings/my',
+    '/properties/new',
+    '/home',
+  }.contains(target)) {
+    return target!;
+  }
+  final id = state.uri.queryParameters['listing'];
+  return id != null && RegExp(r'^[a-f0-9]{24}$').hasMatch(id)
+      ? '/explore/property/$id'
+      : '/home';
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier(0);
   ref.onDispose(refresh.dispose);
   ref.listen(sessionProvider, (_, _) => refresh.value++);
   final router = GoRouter(
-    initialLocation: '/home',
+    initialLocation: ref.read(sessionProvider).value == null
+        ? '/explore'
+        : '/home',
     refreshListenable: refresh,
     redirect: (context, state) {
       final session = ref.read(sessionProvider).value;
-      if (session == null && state.uri.path != '/login') return '/login';
-      if (session != null && state.uri.path == '/login') return '/home';
+      if (state.uri.path == '/explore' ||
+          state.uri.path.startsWith('/explore/')) {
+        return null;
+      }
+      if (session == null && state.uri.path != '/login') {
+        return Uri(
+          path: '/login',
+          queryParameters: {'next': state.uri.path},
+        ).toString();
+      }
+      if (session != null && state.uri.path == '/login') {
+        return loginDestination(state);
+      }
       return null;
     },
     routes: [
-      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, shell) => MainShell(shell: shell),
+        pageBuilder: (context, state, shell) => _smoothPage(
+          context,
+          state,
+          ExploreShell(shell: shell),
+        ),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/explore',
+                pageBuilder: (context, state) => _smoothPage(
+                  context,
+                  state,
+                  const ExploreScreen(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/explore/create',
+                pageBuilder: (context, state) => _smoothPage(
+                  context,
+                  state,
+                  const CreateMenu(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/explore/buffets',
+                pageBuilder: (context, state) => _smoothPage(
+                  context,
+                  state,
+                  const BuffetsScreen(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/explore/account',
+                pageBuilder: (context, state) => _smoothPage(
+                  context,
+                  state,
+                  const ExploreAccountScreen(),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/explore/search',
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          ExploreSearchScreen(initialExtra: state.extra),
+          fade: true,
+        ),
+      ),
+      GoRoute(
+        path: '/explore/properties',
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          PropertiesListScreen(
+            initialFilter: state.extra is ListingFilterState
+                ? state.extra as ListingFilterState
+                : null,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/explore/city',
+        pageBuilder: (context, state) {
+          final includeEmpty =
+              state.uri.queryParameters['includeEmpty'] == 'true';
+          final allowAll = state.uri.queryParameters['allowAll'] != 'false';
+          return _smoothPage(
+            context,
+            state,
+            CitySearchScreen(
+              includeEmpty: includeEmpty,
+              allowAllCities: allowAll,
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/explore/property/:id',
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          ListingDetailScreen(id: state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
+        path: '/login',
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          LoginScreen(destination: loginDestination(state)),
+        ),
+      ),
+      GoRoute(
+        path: '/listings/link',
+        pageBuilder: (context, state) =>
+            _smoothPage(context, state, const LinkListingsScreen()),
+      ),
+      GoRoute(
+        path: '/listings/wishlist',
+        pageBuilder: (context, state) =>
+            _smoothPage(context, state, const WishlistScreen()),
+      ),
+      GoRoute(
+        path: '/listings/my',
+        pageBuilder: (context, state) =>
+            _smoothPage(context, state, const MyListingsScreen()),
+      ),
+      GoRoute(
+        path: '/listings/new',
+        pageBuilder: (context, state) =>
+            _smoothPage(context, state, const ListingCreateScreen()),
+      ),
+      StatefulShellRoute.indexedStack(
+        pageBuilder: (context, state, shell) => _smoothPage(
+          context,
+          state,
+          MainShell(shell: shell),
+        ),
         branches: [
           StatefulShellBranch(
             routes: [
@@ -82,25 +256,26 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/properties/select',
         pageBuilder: (context, state) =>
-            _workspacePage(context, state, const PropertySelectScreen()),
+            _smoothPage(context, state, const PropertySelectScreen()),
       ),
       GoRoute(
         path: '/organizations/select',
-        builder: (context, state) => const OrganizationSelectScreen(),
+        pageBuilder: (context, state) =>
+            _smoothPage(context, state, const OrganizationSelectScreen()),
       ),
       GoRoute(
         path: '/properties/new',
         pageBuilder: (context, state) =>
-            _workspacePage(context, state, const PropertyFormScreen()),
+            _smoothPage(context, state, const PropertyFormScreen()),
       ),
       GoRoute(
         path: '/rooms/new',
         pageBuilder: (context, state) =>
-            _workspacePage(context, state, const RedesignedRoomFormScreen()),
+            _smoothPage(context, state, const RedesignedRoomFormScreen()),
       ),
       GoRoute(
         path: '/rooms/:id/edit',
-        pageBuilder: (context, state) => _workspacePage(
+        pageBuilder: (context, state) => _smoothPage(
           context,
           state,
           RedesignedRoomFormScreen(id: state.pathParameters['id']),
@@ -108,16 +283,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/rooms/filter',
-        builder: (context, state) => const RoomFilterScreen(),
+        pageBuilder: (context, state) =>
+            _smoothPage(context, state, const RoomFilterScreen()),
       ),
       GoRoute(
         path: '/rooms/:id',
-        builder: (context, state) =>
-            RoomDetailScreen(id: state.pathParameters['id']!),
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          RoomDetailScreen(id: state.pathParameters['id']!),
+        ),
       ),
       GoRoute(
         path: '/tenants/new',
-        pageBuilder: (context, state) => _workspacePage(
+        pageBuilder: (context, state) => _smoothPage(
           context,
           state,
           AddTenantScreen(
@@ -128,16 +307,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/tenants/:id',
-        builder: (context, state) =>
-            TenantDetailScreen(id: state.pathParameters['id']!),
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          TenantDetailScreen(id: state.pathParameters['id']!),
+        ),
       ),
       GoRoute(
         path: '/analytics',
-        builder: (context, state) => const AnalyticsScreen(),
+        pageBuilder: (context, state) =>
+            _smoothPage(context, state, const AnalyticsScreen()),
       ),
       GoRoute(
         path: '/profile',
-        pageBuilder: (context, state) => _workspacePage(
+        pageBuilder: (context, state) => _smoothPage(
           context,
           state,
           ProfileScreen(swipeToClose: state.extra == ScreenSwipeDirection.left),
@@ -145,7 +328,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/search',
-        builder: (context, state) => const GlobalSearchScreen(),
+        pageBuilder: (context, state) =>
+            _smoothPage(context, state, const GlobalSearchScreen(), fade: true),
       ),
       GoRoute(
         path: '/action/:name',
@@ -155,10 +339,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             name: name,
             query: state.uri.queryParameters,
           );
-          return (name == 'team' || name == 'lead') &&
-                  !state.uri.queryParameters.containsKey('id')
-              ? _workspacePage(context, state, screen)
-              : MaterialPage(key: state.pageKey, child: screen);
+          return _smoothPage(context, state, screen);
         },
       ),
     ],
@@ -167,42 +348,37 @@ final routerProvider = Provider<GoRouter>((ref) {
   return router;
 });
 
-Page<void> _workspacePage(
+Page<void> _smoothPage(
   BuildContext context,
   GoRouterState state,
-  Widget child,
-) {
+  Widget child, {
+  bool fade = false,
+}) {
   final direction = state.extra;
   if (MediaQuery.disableAnimationsOf(context)) {
     return NoTransitionPage(key: state.pageKey, child: child);
   }
-  final offset = switch (direction) {
-    ScreenSwipeDirection.left => const Offset(1, 0),
-    ScreenSwipeDirection.right => const Offset(-1, 0),
-    _ => const Offset(.08, 0),
+  final (beginOffset, parallaxOffset) = switch (direction) {
+    ScreenSwipeDirection.left => (const Offset(1, 0), const Offset(-0.22, 0)),
+    ScreenSwipeDirection.right => (const Offset(-1, 0), const Offset(0.22, 0)),
+    _ => fade
+        ? (const Offset(0.06, 0), const Offset(-0.04, 0))
+        : (const Offset(1, 0), const Offset(-0.22, 0)),
   };
   return CustomTransitionPage<void>(
     key: state.pageKey,
     child: child,
-    transitionDuration: const Duration(milliseconds: 230),
-    reverseTransitionDuration: const Duration(milliseconds: 190),
+    transitionDuration: const Duration(milliseconds: 280),
+    reverseTransitionDuration: const Duration(milliseconds: 240),
     transitionsBuilder: (context, animation, secondaryAnimation, child) =>
-        SlideTransition(
-          position: animation.drive(
-            Tween(
-              begin: offset,
-              end: Offset.zero,
-            ).chain(CurveTween(curve: Curves.easeOutCubic)),
-          ),
-          textDirection: direction is ScreenSwipeDirection
-              ? TextDirection.ltr
-              : Directionality.of(context),
-          child: direction is ScreenSwipeDirection
-              ? child
-              : FadeTransition(
-                  opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
-                  child: child,
-                ),
+        buildSmoothSlideTransition(
+          context: context,
+          animation: animation,
+          secondaryAnimation: secondaryAnimation,
+          child: child,
+          beginOffset: beginOffset,
+          parallaxOffset: parallaxOffset,
+          fade: fade && direction is! ScreenSwipeDirection,
         ),
   );
 }
@@ -230,6 +406,7 @@ class PgInfoApp extends ConsumerWidget {
     }
     return MaterialApp.router(
       title: 'PgInfo',
+      themeMode: ref.watch(themeModeProvider).value ?? ThemeMode.system,
       theme: PgTheme.build(Brightness.light),
       darkTheme: PgTheme.build(Brightness.dark),
       routerConfig: ref.watch(routerProvider),
@@ -237,12 +414,62 @@ class PgInfoApp extends ConsumerWidget {
   }
 }
 
-class MainShell extends StatelessWidget {
-  const MainShell({super.key, required this.shell});
+class ExploreShell extends StatelessWidget {
+  const ExploreShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: shell,
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: shell.currentIndex,
+      onDestinationSelected: (index) =>
+          shell.goBranch(index, initialLocation: index == shell.currentIndex),
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.explore_outlined),
+          selectedIcon: Icon(Icons.explore),
+          label: 'Explore',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.add_circle_outline),
+          selectedIcon: Icon(Icons.add_circle),
+          label: 'Create',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.restaurant_menu_outlined),
+          selectedIcon: Icon(Icons.restaurant_menu),
+          label: 'Buffets',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.person_outline),
+          selectedIcon: Icon(Icons.person),
+          label: 'Account',
+        ),
+      ],
+    ),
+  );
+}
+
+class MainShell extends StatelessWidget {
+  const MainShell({super.key, required this.shell});
+  final StatefulNavigationShell shell;
+
+  Future<void> _returnToExplore(BuildContext context) async {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/explore', extra: ScreenSwipeDirection.right);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: ScreenSwipe(
+      edgeOnlyRight: true,
+      onRight: () => _returnToExplore(context),
+      child: shell,
+    ),
     bottomNavigationBar: NavigationBar(
       selectedIndex: shell.currentIndex,
       onDestinationSelected: (index) =>

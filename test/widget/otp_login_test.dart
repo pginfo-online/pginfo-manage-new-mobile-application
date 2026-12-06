@@ -124,7 +124,9 @@ Future<void> _tap(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
-Finder _field(String label) => find.widgetWithText(TextFormField, label);
+Finder _field(String label) => label == 'Mobile number'
+    ? find.byKey(const ValueKey('otp-mobile-field'))
+    : find.widgetWithText(TextFormField, label);
 
 void main() {
   testWidgets(
@@ -133,7 +135,7 @@ void main() {
       final adapter = _AuthAdapter();
       await _openLogin(tester, adapter);
       await tester.enterText(_field('Mobile number'), '+91 98765-43210');
-      await _tap(tester, 'Send code');
+      await _tap(tester, 'Get me in');
       expect(adapter.requests.single.path, '/auth/otp/send');
       expect(adapter.requests.single.data, {
         'mobile': _mobile,
@@ -186,7 +188,7 @@ void main() {
       tester.widget<TextFormField>(_field('Mobile number')).controller?.text,
       _mobile,
     );
-    await _tap(tester, 'Send code');
+    await _tap(tester, 'Get me in');
     expect(adapter.requests.first.data, {
       'mobile': _mobile,
       'purpose': 'REGISTER',
@@ -210,7 +212,7 @@ void main() {
     final adapter = _AuthAdapter()..throttle = true;
     await _openLogin(tester, adapter);
     await tester.enterText(_field('Mobile number'), _mobile);
-    await _tap(tester, 'Send code');
+    await _tap(tester, 'Get me in');
     final button = find.widgetWithText(FilledButton, 'Try again in 90s');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
     expect(adapter.requests, hasLength(1));
@@ -222,7 +224,7 @@ void main() {
       final adapter = _AuthAdapter()..expiresIn = 0;
       await _openLogin(tester, adapter);
       await tester.enterText(_field('Mobile number'), _mobile);
-      await _tap(tester, 'Send code');
+      await _tap(tester, 'Get me in');
       expect(find.text('Code expired'), findsOneWidget);
       final button = find.widgetWithText(FilledButton, 'Verify and sign in');
       expect(tester.widget<FilledButton>(button).onPressed, isNull);
@@ -245,7 +247,7 @@ void main() {
       });
 
       await tester.enterText(_field('Mobile number'), _mobile);
-      await _tap(tester, 'Send code');
+      await _tap(tester, 'Get me in');
       expect(listener, isNotNull);
 
       Future<void> deliver(int id, String value) async {
