@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,8 +10,9 @@ enum ScreenSwipeDirection { left, right }
 ///
 /// Tracks intentional horizontal drags at 60/120fps using a [ValueNotifier]
 /// and [RepaintBoundary] without rebuilding the child subtree, ignores Android
-/// system back-gesture edge zones, lets nested horizontal scrollables win the
-/// gesture arena naturally, and springs back smoothly if cancelled.
+/// system back-gesture edge zones, avoids fighting nested horizontal
+/// scrollables, and smoothly hands off to route transitions without a
+/// snap-back frame flash.
 class ScreenSwipe extends StatefulWidget {
   const ScreenSwipe({
     super.key,
@@ -17,6 +20,7 @@ class ScreenSwipe extends StatefulWidget {
     this.onRight,
     this.onRightEdge,
     this.edgeOnlyRight = false,
+    this.ignoreLeftEdgeRight = false,
     this.edgeTriggerWidth = 56.0,
     this.interactive = true,
     required this.child,
@@ -29,6 +33,10 @@ class ScreenSwipe extends StatefulWidget {
   /// When true, [onRight] is triggered only when the drag starts near the left
   /// edge of the screen (just outside system gesture insets).
   final bool edgeOnlyRight;
+
+  /// When true, right-swipes starting in the left edge zone are ignored so an
+  /// outer shell [ScreenSwipe] with [edgeOnlyRight] can handle them cleanly.
+  final bool ignoreLeftEdgeRight;
   final double edgeTriggerWidth;
   final bool interactive;
   final Widget child;
@@ -72,14 +80,18 @@ class _ScreenSwipeState extends State<ScreenSwipe>
     super.dispose();
   }
 
-  void _springBack() {
+  void _springBack({Duration duration = const Duration(milliseconds: 220)}) {
     final current = _visualOffset.value;
     if (current == 0) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (!mounted || MediaQuery.disableAnimationsOf(context)) {
       _visualOffset.value = 0;
       return;
     }
-    _springAnimation = Tween<double>(begin: current, end: 0).animate(
+    _springController.duration = duration;
+    _springAnimation = Tween<double>(
+      begin: current,
+      end: 0,
+    ).animate(
       CurvedAnimation(parent: _springController, curve: Curves.easeOutCubic),
     );
     _springController.forward(from: 0);
@@ -95,11 +107,13 @@ class _ScreenSwipeState extends State<ScreenSwipe>
     _insideSystemGestureInsets =
         _startX < _leftInset || _startX > screen.size.width - rightInset;
     _isLeftEdgeStart =
-        _startX >= _leftInset && _startX <= _leftInset + widget.edgeTriggerWidth;
+        _startX >= _leftInset &&
+        _startX <= _leftInset + widget.edgeTriggerWidth;
     _rightAllowed =
-        (!widget.edgeOnlyRight && widget.onRight != null) ||
-        (_isLeftEdgeStart &&
-            (widget.onRightEdge != null || widget.onRight != null));
+        !(widget.ignoreLeftEdgeRight && _isLeftEdgeStart) &&
+        ((!widget.edgeOnlyRight && widget.onRight != null) ||
+            (_isLeftEdgeStart &&
+                (widget.onRightEdge != null || widget.onRight != null)));
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
@@ -109,13 +123,11 @@ class _ScreenSwipeState extends State<ScreenSwipe>
 
     if (!widget.interactive || MediaQuery.disableAnimationsOf(context)) return;
 
-    // Only show subtle damped visual feedback in directions that have handlers.
     final canMoveLeft = widget.onLeft != null && _distance < 0;
     final canMoveRight =
         widget.onRight != null && _rightAllowed && _distance > 0;
     if (canMoveLeft || canMoveRight) {
-      // Logarithmic-like damping so the page feels responsive yet grounded.
-      final clamped = (_distance * 0.24).clamp(-46.0, 46.0);
+      final clamped = (_distance * 0.24).clamp(-44.0, 44.0);
       _visualOffset.value = clamped;
     } else {
       _visualOffset.value = 0;
@@ -128,7 +140,7 @@ class _ScreenSwipeState extends State<ScreenSwipe>
         _distance.abs() >= 24 &&
         velocity.abs() >= 420 &&
         _distance.sign == velocity.sign;
-    final qualifiesDistance = _distance.abs() >= 64 || endedWithFling;
+    final qualifiesDistance = _distance.abs() >= 56 || endedWithFling;
 
     if (_navigating ||
         _insideSystemGestureInsets ||
@@ -148,22 +160,26 @@ class _ScreenSwipeState extends State<ScreenSwipe>
     final open = isLeftSwipe
         ? widget.onLeft
         : (_isLeftEdgeStart && widget.onRightEdge != null
-            ? widget.onRightEdge
-            : widget.onRight);
+              ? widget.onRightEdge
+              : widget.onRight);
     if (open == null) {
       _springBack();
       return;
     }
 
     _navigating = true;
-    HapticFeedback.selectionClick();
-    // Reset visual offset smoothly right as the route transition takes over.
-    _visualOffset.value = 0;
+    unawaited(HapticFeedback.selectionClick());
+    // Smoothly spring back while the pushed route slides over, avoiding any
+    // 1-frame snap-back flash before CustomTransitionPage paints.
+    _springBack(duration: const Duration(milliseconds: 160));
     try {
       await open();
     } finally {
       _navigating = false;
-      if (mounted) _visualOffset.value = 0;
+      if (mounted) {
+        _springController.stop();
+        _visualOffset.value = 0;
+      }
     }
   }
 
@@ -188,9 +204,8 @@ class _ScreenSwipeState extends State<ScreenSwipe>
       child: RepaintBoundary(
         child: ValueListenableBuilder<double>(
           valueListenable: _visualOffset,
-          builder: (_, offset, child) => offset == 0
-              ? child!
-              : Transform.translate(offset: Offset(offset, 0), child: child),
+          builder: (_, offset, child) =>
+              Transform.translate(offset: Offset(offset, 0), child: child),
           child: widget.child,
         ),
       ),

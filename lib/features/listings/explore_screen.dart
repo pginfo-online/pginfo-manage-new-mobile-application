@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -33,10 +31,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     }
     await context.push(
       '/explore/search',
-      extra: {
-        'city': ?city,
-        'category': ?initialCategory,
-      },
+      extra: {'city': ?city, 'category': ?initialCategory},
     );
   }
 
@@ -67,444 +62,329 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
 
     final summaryCity =
         summaryAsync.value?['selectedCity'] as Json? ?? selectedCity;
-    final activeCityName = summaryCity?['name'] as String? ?? 'Pune';
+    final activeCityName = summaryCity?['name'] as String? ?? 'All Cities';
     final activeCityId = summaryCity?['id'] as String?;
 
     return Scaffold(
-      backgroundColor: dark ? PgTheme.darkCanvas : Colors.white,
-      body: SafeArea(
-        bottom: false,
-        child: ScreenSwipe(
-          onLeft: _openPgManagement,
-          child: Column(
-            children: [
-              _ExploreHeader(
-                activeCityName: activeCityName,
-                onSearchTap: () => _openSearch(),
-                onSearchSubmit: (q) => _openSearch(query: q),
-                onManageTap: _openPgManagement,
-              ),
-              Expanded(
-                child: RefreshIndicator(
-                  onRefresh: () async {
+      backgroundColor: PgTheme.secondaryBg(context),
+      body: Column(
+        children: [
+          _ExploreHeader(
+            activeCityName: activeCityName,
+            onCityTap: _pickCity,
+            onManageTap: _openPgManagement,
+          ),
+          Expanded(
+            child: ScreenSwipe(
+              onLeft: _openPgManagement,
+              child: RefreshIndicator(
+                onRefresh: () async {
+                  try {
                     ref.invalidate(exploreSummaryProvider(selectedCityId));
                     await ref.read(
                       exploreSummaryProvider(selectedCityId).future,
                     );
-                  },
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.only(bottom: 28),
-                    children: [
-                      // Full-bleed Hero section matching ref-2 with theme-aware imagery
-                      _ExploreHeroSection(
-                        activeCityName: activeCityName,
-                        onCityTap: _pickCity,
-                        onSearchTap: () => _openSearch(),
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Could not refresh explore listings'),
+                        ),
+                      );
+                    }
+                  }
+                },
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.only(bottom: 28),
+                  children: [
+                    _ExploreHeroSection(
+                      activeCityName: activeCityName,
+                      onCityTap: _pickCity,
+                      onSearchTap: () => _openSearch(),
+                    ),
+                    const SizedBox(height: 18),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _CategoryHighlightCard(
+                              label: 'PGs',
+                              subtitle: 'Shared stays',
+                              icon: Icons.bedroom_child_outlined,
+                              bgColor: dark
+                                  ? scheme.surfaceContainer
+                                  : const Color(0xfffcf2df),
+                              accentColor: dark
+                                  ? PgTheme.darkGoldAccent
+                                  : const Color(0xffb47b09),
+                              onTap: () => _openProperties(
+                                ListingFilterState(
+                                  cityId: activeCityId,
+                                  cityName: summaryCity?['name'] as String?,
+                                  category: 'pg',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _CategoryHighlightCard(
+                              label: 'FLATS',
+                              subtitle: 'Rent a home',
+                              icon: Icons.apartment_outlined,
+                              bgColor: dark
+                                  ? scheme.surfaceContainer
+                                  : const Color(0xffeaf6fd),
+                              accentColor: dark
+                                  ? PgTheme.darkTealAccent
+                                  : const Color(0xff0284c7),
+                              onTap: () => _openProperties(
+                                ListingFilterState(
+                                  cityId: activeCityId,
+                                  cityName: summaryCity?['name'] as String?,
+                                  category: 'residential_rental',
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _CategoryHighlightCard(
+                              label: 'SPACES',
+                              subtitle: 'Commercial',
+                              icon: Icons.storefront_outlined,
+                              bgColor: dark
+                                  ? scheme.surfaceContainer
+                                  : const Color(0xfff8eaf5),
+                              accentColor: scheme.primary,
+                              onTap: () => _openProperties(
+                                ListingFilterState(
+                                  cityId: activeCityId,
+                                  cityName: summaryCity?['name'] as String?,
+                                  category: 'commercial',
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 18),
+                    ),
+                    const SizedBox(height: 16),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _BuffetSpotlightCard(
+                        onTap: () => context.go('/explore/buffets'),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _BrowseByLocalitySection(
+                        activeCityName: activeCityName,
+                        summaryAsync: summaryAsync,
+                        onChangeCity: _pickCity,
+                        onRetry: () => ref.invalidate(
+                          exploreSummaryProvider(selectedCityId),
+                        ),
+                        onSelectLocality: (loc) => _openProperties(
+                          ListingFilterState(
+                            cityId: loc['cityId'] as String? ?? activeCityId,
+                            cityName:
+                                loc['cityName'] as String? ??
+                                (summaryCity?['name'] as String?),
+                            areaId: loc['id'] as String?,
+                            areaName: loc['name'] as String?,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    if (summaryAsync.value?['featuredProperties']
+                        case final List featured
+                        when featured.isNotEmpty) ...[
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(
-                              child: _CategoryHighlightCard(
-                                label: 'PGs',
-                                subtitle: '20K+ stays',
-                                icon: Icons.bedroom_child_outlined,
-                                bgColor: dark
-                                    ? const Color(0xff191815)
-                                    : const Color(0xfffcf2df),
-                                accentColor: dark
-                                    ? const Color(0xfff59e0b)
-                                    : const Color(0xffc98a18),
-                                onTap: () => _openProperties(
-                                  ListingFilterState(
-                                    cityId: activeCityId,
-                                    cityName: activeCityName,
-                                    category: 'pg',
-                                  ),
-                                ),
+                            Text(
+                              summaryCity?['name'] != null
+                                  ? 'Featured in $activeCityName'
+                                  : 'Featured Properties',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _CategoryHighlightCard(
-                                label: 'FLATS',
-                                subtitle: 'Zero hassle',
-                                icon: Icons.apartment_outlined,
-                                bgColor: dark
-                                    ? const Color(0xff141920)
-                                    : const Color(0xffeaf6fd),
-                                accentColor: dark
-                                    ? const Color(0xff38bdf8)
-                                    : const Color(0xff0284c7),
-                                onTap: () => _openProperties(
-                                  ListingFilterState(
-                                    cityId: activeCityId,
-                                    cityName: activeCityName,
-                                    category: 'residential_rental',
-                                  ),
+                            TextButton(
+                              onPressed: () => _openProperties(
+                                ListingFilterState(
+                                  cityId: activeCityId,
+                                  cityName: summaryCity?['name'] as String?,
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _CategoryHighlightCard(
-                                label: 'SPACES',
-                                subtitle: 'Commercial',
-                                icon: Icons.storefront_outlined,
-                                bgColor: dark
-                                    ? const Color(0xff141c1b)
-                                    : const Color(0xfff8eaf5),
-                                accentColor: dark
-                                    ? PgTheme.darkTealAccent
-                                    : scheme.primary,
-                                onTap: () => _openProperties(
-                                  ListingFilterState(
-                                    cityId: activeCityId,
-                                    cityName: activeCityName,
-                                    category: 'commercial',
-                                  ),
-                                ),
-                              ),
+                              child: const Text('View all'),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 24),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: _BrowseByLocalitySection(
-                          activeCityName: activeCityName,
-                          summaryAsync: summaryAsync,
-                          onChangeCity: _pickCity,
-                          onRetry: () => ref.invalidate(
-                            exploreSummaryProvider(selectedCityId),
-                          ),
-                          onSelectLocality: (loc) => _openProperties(
-                            ListingFilterState(
-                              cityId:
-                                  loc['cityId'] as String? ?? activeCityId,
-                              cityName:
-                                  loc['cityName'] as String? ?? activeCityName,
-                              areaId: loc['id'] as String?,
-                              areaName: loc['name'] as String?,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      if (summaryAsync.value?['featuredProperties']
-                          case final List featured
-                          when featured.isNotEmpty) ...[
-                        Padding(
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 234,
+                        child: ListView.separated(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Featured in $activeCityName',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
+                          scrollDirection: Axis.horizontal,
+                          itemCount: featured.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(width: 12),
+                          itemBuilder: (_, i) {
+                            final item = featured[i] as Json;
+                            return _FeaturedPropertyMiniCard(
+                              row: item,
+                              onTap: () => context.push(
+                                '/explore/property/${item['_id']}',
                               ),
-                              TextButton(
-                                onPressed: () => _openProperties(
-                                  ListingFilterState(
-                                    cityId: activeCityId,
-                                    cityName: activeCityName,
-                                  ),
-                                ),
-                                child: const Text('View all'),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          height: 234,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            scrollDirection: Axis.horizontal,
-                            itemCount: featured.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 12),
-                            itemBuilder: (_, i) {
-                              final item = featured[i] as Json;
-                              return _FeaturedPropertyMiniCard(
-                                row: item,
-                                onTap: () => context.push(
-                                  '/explore/property/${item['_id']}',
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                      ],
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: _PgManagementPromoSection(
-                          onOpenManagement: _openPgManagement,
+                            );
+                          },
                         ),
                       ),
+                      const SizedBox(height: 24),
                     ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ExploreHeader extends StatefulWidget {
-  const _ExploreHeader({
-    required this.activeCityName,
-    required this.onSearchTap,
-    required this.onSearchSubmit,
-    required this.onManageTap,
-  });
-
-  final String activeCityName;
-  final VoidCallback onSearchTap;
-  final ValueChanged<String> onSearchSubmit;
-  final VoidCallback onManageTap;
-
-  @override
-  State<_ExploreHeader> createState() => _ExploreHeaderState();
-}
-
-class _ExploreHeaderState extends State<_ExploreHeader>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _expandController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 260),
-  );
-  late final Animation<double> _expandCurve = CurvedAnimation(
-    parent: _expandController,
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeOutCubic,
-  );
-  final _queryController = TextEditingController();
-  final _focusNode = FocusNode();
-  bool _expanded = false;
-
-  @override
-  void dispose() {
-    _expandController.dispose();
-    _queryController.dispose();
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  void _toggleSearch(bool expand) {
-    if (_expanded == expand) return;
-    setState(() => _expanded = expand);
-    if (expand) {
-      _expandController.forward();
-      _focusNode.requestFocus();
-    } else {
-      _focusNode.unfocus();
-      _queryController.clear();
-      _expandController.reverse();
-    }
-  }
-
-  void _submit() {
-    final q = _queryController.text.trim();
-    if (q.isEmpty) {
-      widget.onSearchTap();
-      return;
-    }
-    _toggleSearch(false);
-    widget.onSearchSubmit(q);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    final teal = PgTheme.tealAccent(context);
-
-    return Container(
-      height: 60,
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-      decoration: BoxDecoration(
-        color: dark ? PgTheme.darkHeader : Colors.white,
-        border: Border(
-          bottom: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: dark ? 0.65 : 0.45),
-          ),
-        ),
-      ),
-      child: RepaintBoundary(
-        child: Row(
-          children: [
-            const PgLogo(size: 36),
-            // Brand wordmark collapses smoothly as the search bar expands horizontally.
-            AnimatedBuilder(
-              animation: _expandCurve,
-              builder: (_, child) {
-                final factor = (1.0 - _expandCurve.value * 1.4).clamp(0.0, 1.0);
-                return ClipRect(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: factor,
-                    child: Opacity(opacity: factor, child: child),
-                  ),
-                );
-              },
-              child: Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'PG',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        height: 1.0,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                    Text(
-                      'Info',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        height: 1.05,
-                        color: teal,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _PgManagementPromoSection(
+                        onOpenManagement: _openPgManagement,
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => AnimatedBuilder(
-                  animation: _expandCurve,
-                  builder: (_, _) {
-                    final t = _expandCurve.value;
-                    final collapsedWidth = 42.0;
-                    final targetWidth = constraints.maxWidth.clamp(
-                      collapsedWidth,
-                      520.0,
-                    );
-                    final width =
-                        collapsedWidth + (targetWidth - collapsedWidth) * t;
-                    return Align(
-                      alignment: Alignment.centerRight,
-                      child: Container(
-                        width: width,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: dark
-                              ? PgTheme.darkSurfaceContainer
-                              : scheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: t > 0.1
-                                ? teal.withValues(alpha: 0.65)
-                                : scheme.outlineVariant.withValues(alpha: 0.6),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExploreHeader extends StatelessWidget {
+  const _ExploreHeader({
+    required this.activeCityName,
+    required this.onCityTap,
+    required this.onManageTap,
+  });
+
+  final String activeCityName;
+  final VoidCallback onCityTap;
+  final VoidCallback onManageTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final headerBg = dark ? PgTheme.darkHeader : PgTheme.brand;
+    final fg = dark ? scheme.onSurface : Colors.white;
+
+    return Container(
+      color: headerBg,
+      child: SafeArea(
+        bottom: false,
+        child: Container(
+          height: 62,
+          padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+          decoration: BoxDecoration(
+            border: dark
+                ? Border(
+                    bottom: BorderSide(
+                      color: scheme.outlineVariant.withValues(alpha: 0.55),
+                    ),
+                  )
+                : null,
+          ),
+          child: Row(
+            children: [
+              const PgLogo(size: 38),
+              const SizedBox(width: 10),
+              Expanded(
+                child: InkWell(
+                  onTap: onCityTap,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'PgInfo',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            height: 1.05,
+                            color: fg,
                           ),
                         ),
-                        child: t > 0.35
-                            ? ClipRect(
-                                child: OverflowBox(
-                                  alignment: Alignment.centerLeft,
-                                  minWidth: targetWidth,
-                                  maxWidth: targetWidth,
-                                  child: Row(
-                                    children: [
-                                      const SizedBox(width: 10),
-                                      Icon(
-                                        Icons.search_rounded,
-                                        size: 18,
-                                        color: teal,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _queryController,
-                                          focusNode: _focusNode,
-                                          textInputAction: TextInputAction.search,
-                                          onSubmitted: (_) => _submit(),
-                                          style: theme.textTheme.bodyMedium,
-                                          decoration: InputDecoration(
-                                            hintText:
-                                                'Search ${widget.activeCityName}...',
-                                            border: InputBorder.none,
-                                            enabledBorder: InputBorder.none,
-                                            focusedBorder: InputBorder.none,
-                                            filled: false,
-                                            isDense: true,
-                                            contentPadding: EdgeInsets.zero,
-                                          ),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Close search',
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 34,
-                                          minHeight: 34,
-                                        ),
-                                        icon: const Icon(Icons.close, size: 17),
-                                        onPressed: () => _toggleSearch(false),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              )
-                            : Tooltip(
-                                message: 'Search properties',
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(22),
-                                  onTap: () => _toggleSearch(true),
-                                  child: Center(
-                                    child: Icon(
-                                      Icons.search_rounded,
-                                      size: 20,
-                                      color: scheme.onSurface,
-                                    ),
-                                  ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.location_on_outlined,
+                              size: 13,
+                              color: fg.withValues(alpha: 0.85),
+                            ),
+                            const SizedBox(width: 3),
+                            Flexible(
+                              child: Text(
+                                activeCityName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: fg.withValues(alpha: 0.85),
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                      ),
-                    );
-                  },
+                            ),
+                            Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 15,
+                              color: fg.withValues(alpha: 0.85),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonalIcon(
-              onPressed: widget.onManageTap,
-              style: FilledButton.styleFrom(
-                backgroundColor: dark
-                    ? PgTheme.darkSurfaceHigh
-                    : scheme.primaryContainer,
-                foregroundColor: dark ? Colors.white : scheme.onPrimaryContainer,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
+              const SizedBox(width: 8),
+              FilledButton.tonalIcon(
+                onPressed: onManageTap,
+                style: FilledButton.styleFrom(
+                  backgroundColor: dark
+                      ? scheme.primaryContainer
+                      : Colors.white.withValues(alpha: 0.18),
+                  foregroundColor: dark
+                      ? scheme.onPrimaryContainer
+                      : Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  minimumSize: const Size(0, 40),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
                 ),
-                minimumSize: const Size(0, 38),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
+                icon: const Icon(Icons.dashboard_customize_outlined, size: 16),
+                label: const Text('Manage'),
               ),
-              icon: const Icon(Icons.dashboard_customize_outlined, size: 16),
-              label: const Text('Manage'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -527,30 +407,10 @@ class _ExploreHeroSection extends StatefulWidget {
 }
 
 class _ExploreHeroSectionState extends State<_ExploreHeroSection> {
-  static const _hints = [
-    'Locality, landmark, PG...',
-    'Hinjewadi, Baner, Wakad...',
-    'Girls PG, Boys PG, Co-living...',
-  ];
-
-  Timer? _hintTimer;
-  final _hintIndex = ValueNotifier<int>(0);
   final _searchPressed = ValueNotifier<bool>(false);
 
   @override
-  void initState() {
-    super.initState();
-    _hintTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted) {
-        _hintIndex.value = (_hintIndex.value + 1) % _hints.length;
-      }
-    });
-  }
-
-  @override
   void dispose() {
-    _hintTimer?.cancel();
-    _hintIndex.dispose();
     _searchPressed.dispose();
     super.dispose();
   }
@@ -558,9 +418,9 @@ class _ExploreHeroSectionState extends State<_ExploreHeroSection> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final teal = PgTheme.tealAccent(context);
-    final bgColor = dark ? PgTheme.darkCanvas : Colors.white;
+    final bgColor = PgTheme.secondaryBg(context);
     final heroAsset = dark
         ? 'assets/images/explore-hero-dark.jpg'
         : 'assets/images/explore-hero-light.jpg';
@@ -569,7 +429,7 @@ class _ExploreHeroSectionState extends State<_ExploreHeroSection> {
     final cacheWidth = (deviceWidth * dpr).round().clamp(640, 1800);
 
     return SizedBox(
-      height: 300,
+      height: 224,
       width: double.infinity,
       child: Stack(
         fit: StackFit.expand,
@@ -581,7 +441,6 @@ class _ExploreHeroSectionState extends State<_ExploreHeroSection> {
             cacheWidth: cacheWidth,
             semanticLabel: 'Modern furnished PG room interior',
           ),
-          // Subtle readability gradient fading smoothly into the page canvas
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -589,261 +448,251 @@ class _ExploreHeroSectionState extends State<_ExploreHeroSection> {
                 end: Alignment.bottomCenter,
                 stops: const [0.0, 0.35, 0.72, 0.94, 1.0],
                 colors: [
-                  Colors.black.withValues(alpha: dark ? 0.25 : 0.08),
+                  Colors.black.withValues(alpha: dark ? 0.3 : 0.12),
                   Colors.transparent,
-                  Colors.black.withValues(alpha: dark ? 0.56 : 0.38),
-                  Colors.black.withValues(alpha: dark ? 0.72 : 0.45),
+                  Colors.black.withValues(alpha: dark ? 0.58 : 0.4),
+                  Colors.black.withValues(alpha: dark ? 0.76 : 0.48),
                   bgColor,
                 ],
               ),
             ),
           ),
-          // Floating search area & trust badges positioned above the hero image (ref-2)
           Positioned(
             left: 16,
             right: 16,
-            bottom: 22,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                RepaintBoundary(
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _searchPressed,
-                    builder: (_, pressed, child) => AnimatedScale(
-                      scale: pressed ? 0.985 : 1.0,
-                      duration: const Duration(milliseconds: 130),
-                      curve: Curves.easeOutCubic,
-                      child: child,
-                    ),
-                    child: Material(
+            bottom: 18,
+            child: RepaintBoundary(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _searchPressed,
+                builder: (_, pressed, child) => AnimatedScale(
+                  scale: pressed ? 0.985 : 1.0,
+                  duration: const Duration(milliseconds: 130),
+                  curve: Curves.easeOutCubic,
+                  child: child,
+                ),
+                child: Material(
+                  color: dark
+                      ? PgTheme.darkCard.withValues(alpha: 0.96)
+                      : Colors.white.withValues(alpha: 0.96),
+                  elevation: dark ? 4 : 8,
+                  shadowColor: Colors.black.withValues(alpha: 0.28),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(32),
+                    side: BorderSide(
                       color: dark
-                          ? const Color(0xe816161b)
-                          : Colors.white.withValues(alpha: 0.96),
-                      elevation: 10,
-                      shadowColor: Colors.black.withValues(alpha: 0.28),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(32),
-                        side: BorderSide(
-                          color: dark
-                              ? Colors.white.withValues(alpha: 0.14)
-                              : Colors.white,
-                          width: 1.2,
-                        ),
-                      ),
-                      child: SizedBox(
-                        height: 58,
-                        child: Row(
-                          children: [
-                            InkWell(
-                              onTap: widget.onCityTap,
-                              borderRadius: const BorderRadius.horizontal(
-                                left: Radius.circular(32),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  10,
-                                  10,
-                                  10,
+                          ? scheme.outlineVariant.withValues(alpha: 0.85)
+                          : Colors.white,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: SizedBox(
+                    height: 58,
+                    child: Row(
+                      children: [
+                        InkWell(
+                          onTap: widget.onCityTap,
+                          borderRadius: const BorderRadius.horizontal(
+                            left: Radius.circular(32),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.location_on,
+                                  size: 18,
+                                  color: scheme.primary,
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.location_on,
-                                      size: 18,
-                                      color: teal,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 88,
-                                      ),
-                                      child: Text(
-                                        widget.activeCityName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.labelLarge
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                              color: dark
-                                                  ? Colors.white
-                                                  : const Color(0xff1e1e24),
-                                            ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 2),
-                                    Icon(
-                                      Icons.keyboard_arrow_down,
-                                      size: 18,
-                                      color: dark
-                                          ? PgTheme.darkTextSecondary
-                                          : const Color(0xff5a5a66),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            Container(
-                              width: 1,
-                              height: 24,
-                              color: (dark ? Colors.white : Colors.black)
-                                  .withValues(alpha: 0.12),
-                            ),
-                            Expanded(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTapDown: (_) => _searchPressed.value = true,
-                                onTapCancel: () =>
-                                    _searchPressed.value = false,
-                                onTapUp: (_) {
-                                  _searchPressed.value = false;
-                                  widget.onSearchTap();
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 12,
-                                    right: 6,
+                                const SizedBox(width: 5),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 92,
                                   ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.search_rounded,
-                                        size: 20,
-                                        color: dark
-                                            ? PgTheme.darkTextSecondary
-                                            : const Color(0xff5a5a66),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: ValueListenableBuilder<int>(
-                                          valueListenable: _hintIndex,
-                                          builder: (_, idx, _) =>
-                                              AnimatedSwitcher(
-                                                duration: const Duration(
-                                                  milliseconds: 300,
-                                                ),
-                                                transitionBuilder:
-                                                    (child, anim) =>
-                                                        FadeTransition(
-                                                          opacity: anim,
-                                                          child: child,
-                                                        ),
-                                                child: Align(
-                                                  key: ValueKey(idx),
-                                                  alignment:
-                                                      Alignment.centerLeft,
-                                                  child: Text(
-                                                    _hints[idx],
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: theme
-                                                        .textTheme
-                                                        .bodyMedium
-                                                        ?.copyWith(
-                                                          color: dark
-                                                              ? PgTheme
-                                                                    .darkTextSecondary
-                                                              : const Color(
-                                                                  0xff5f6368,
-                                                                ),
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                        ),
-                                                  ),
-                                                ),
-                                              ),
-                                        ),
-                                      ),
-                                      Container(
-                                        width: 44,
-                                        height: 44,
-                                        decoration: BoxDecoration(
-                                          color: teal,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.arrow_forward_rounded,
-                                          color: Colors.white,
-                                          size: 20,
-                                        ),
-                                      ),
-                                    ],
+                                  child: Text(
+                                    widget.activeCityName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: scheme.onSurface,
+                                    ),
                                   ),
                                 ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.keyboard_arrow_down,
+                                  size: 18,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Container(
+                          width: 1,
+                          height: 24,
+                          color: scheme.outlineVariant.withValues(alpha: 0.6),
+                        ),
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: (_) => _searchPressed.value = true,
+                            onTapCancel: () => _searchPressed.value = false,
+                            onTapUp: (_) {
+                              _searchPressed.value = false;
+                              widget.onSearchTap();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                left: 12,
+                                right: 6,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.search_rounded,
+                                    size: 20,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Locality, landmark, PG...',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ),
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: scheme.primary,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.arrow_forward_rounded,
+                                      color: scheme.onPrimary,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                // Trust badges matching ref-2
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(
-                        Icons.verified_user_rounded,
-                        size: 16,
-                        color: Color(0xff34d399),
-                      ),
-                      const SizedBox(width: 6),
-                      RichText(
-                        text: const TextSpan(
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                          children: [
-                            TextSpan(text: 'Verified PGs '),
-                            TextSpan(
-                              text: 'Under ₹4,999',
-                              style: TextStyle(color: Color(0xff5eead4)),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 10),
-                        width: 1,
-                        height: 13,
-                        color: Colors.white.withValues(alpha: 0.45),
-                      ),
-                      const Icon(
-                        Icons.apartment_rounded,
-                        size: 16,
-                        color: Color(0xff5eead4),
-                      ),
-                      const SizedBox(width: 6),
-                      RichText(
-                        text: const TextSpan(
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                          children: [
-                            TextSpan(
-                              text: '30,000+ ',
-                              style: TextStyle(color: Color(0xff5eead4)),
-                            ),
-                            TextSpan(text: 'PGs Listed'),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BuffetSpotlightCard extends StatelessWidget {
+  const _BuffetSpotlightCard({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    return Material(
+      color: dark ? PgTheme.darkCard : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: dark
+              ? PgTheme.darkOutlineVariant
+              : scheme.outlineVariant.withValues(alpha: 0.7),
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: dark
+                      ? PgTheme.darkSurfaceContainer
+                      : scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  Icons.restaurant_menu_rounded,
+                  color: dark ? PgTheme.darkGoldAccent : scheme.primary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Buffets & Dining',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: PgTheme.availableBedBg(context),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'NEW',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: PgTheme.availableBedFg(context),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Browse unlimited hotel buffets, curated menus & partner venues',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -938,7 +787,6 @@ class _BrowseByLocalitySection extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final highlightColor = dark ? PgTheme.darkTealAccent : scheme.primary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -960,14 +808,14 @@ class _BrowseByLocalitySection extends StatelessWidget {
                         const TextSpan(text: 'Browse by '),
                         TextSpan(
                           text: 'Locality',
-                          style: TextStyle(color: highlightColor),
+                          style: TextStyle(color: scheme.primary),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'We are also present in these locations in $activeCityName.',
+                    'Popular neighbourhoods in $activeCityName.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -1016,8 +864,8 @@ class _BrowseByLocalitySection extends StatelessWidget {
             ),
           ),
           data: (data) {
-            final localities =
-                (data['popularLocalities'] as List? ?? []).cast<Json>();
+            final localities = (data['popularLocalities'] as List? ?? [])
+                .cast<Json>();
             if (localities.isEmpty) {
               return Container(
                 padding: const EdgeInsets.all(16),
@@ -1053,7 +901,7 @@ class _BrowseByLocalitySection extends StatelessWidget {
                   return SizedBox(
                     width: 178,
                     child: Material(
-                      color: dark ? PgTheme.darkCard : Colors.white,
+                      color: PgTheme.cardBg(context),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                         side: dark
@@ -1079,7 +927,8 @@ class _BrowseByLocalitySection extends StatelessWidget {
                                   SizedBox(
                                     height: 112,
                                     width: double.infinity,
-                                    child: imgUrl != null &&
+                                    child:
+                                        imgUrl != null &&
                                             imgUrl.startsWith('https://')
                                         ? Image.network(
                                             imgUrl,
@@ -1087,8 +936,10 @@ class _BrowseByLocalitySection extends StatelessWidget {
                                             cacheWidth: 420,
                                             errorBuilder: (_, _, _) =>
                                                 _LocalityPlaceholder(
-                                              name: loc['name'] as String? ?? '',
-                                            ),
+                                                  name:
+                                                      loc['name'] as String? ??
+                                                      '',
+                                                ),
                                           )
                                         : _LocalityPlaceholder(
                                             name: loc['name'] as String? ?? '',
@@ -1186,7 +1037,8 @@ class _FeaturedPropertyMiniCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
     final photos = (row['photos'] as List? ?? []).whereType<Map>().toList();
-    final thumb = photos.firstOrNull?['thumbnailUrl'] as String? ??
+    final thumb =
+        photos.firstOrNull?['thumbnailUrl'] as String? ??
         photos.firstOrNull?['url'] as String?;
     final price = row['pricing']?['expectedPrice'] as num? ?? 0;
 
@@ -1259,7 +1111,7 @@ class _FeaturedPropertyMiniCard extends StatelessWidget {
                           ? 'Starts at ${formatInr(price)}/mo'
                           : 'Contact for price',
                       style: theme.textTheme.labelLarge?.copyWith(
-                        color: dark ? PgTheme.darkTealAccent : scheme.primary,
+                        color: scheme.primary,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -1284,7 +1136,6 @@ class _PgManagementPromoSection extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final accent = dark ? PgTheme.darkTealAccent : scheme.primary;
 
     const features = [
       (
@@ -1316,7 +1167,7 @@ class _PgManagementPromoSection extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: dark
-              ? const [Color(0xff17171c), Color(0xff101014)]
+              ? const [PgTheme.darkCard, PgTheme.darkSurfaceLow]
               : const [Color(0xfffaeffa), Color(0xfff1e4f1)],
         ),
         border: Border.all(
@@ -1337,13 +1188,13 @@ class _PgManagementPromoSection extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: dark ? Colors.white : scheme.primary,
+                  color: scheme.primary,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   'FOR PG & HOSTEL OWNERS',
                   style: TextStyle(
-                    color: dark ? PgTheme.darkCanvas : scheme.onPrimary,
+                    color: scheme.onPrimary,
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
@@ -1353,12 +1204,12 @@ class _PgManagementPromoSection extends StatelessWidget {
               const Spacer(),
               Row(
                 children: [
-                  Icon(Icons.swipe_left, size: 16, color: accent),
+                  Icon(Icons.swipe_left, size: 16, color: scheme.primary),
                   const SizedBox(width: 4),
                   Text(
                     'Swipe left to open',
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: accent,
+                      color: scheme.primary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1394,7 +1245,7 @@ class _PgManagementPromoSection extends StatelessWidget {
                       color: dark ? PgTheme.darkSurfaceContainer : Colors.white,
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(item.$1, size: 20, color: accent),
+                    child: Icon(item.$1, size: 20, color: scheme.primary),
                   ),
                   const SizedBox(width: 12),
                   Expanded(

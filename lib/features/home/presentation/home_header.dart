@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/di/providers.dart';
 import '../../../shared/components/common.dart';
-import '../../../shared/components/screen_swipe.dart';
+import '../../../shared/components/screen_swipe.dart' show ScreenSwipeDirection;
 import '../../../core/design_system/theme.dart';
 
 class HomeHeader extends ConsumerWidget {
@@ -20,15 +20,7 @@ class HomeHeader extends ConsumerWidget {
         : ref.watch(dashboardPropertyNameProvider(selected)).value ??
               'Select property';
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return ScreenSwipe(
-      onRight: () async {
-        if (context.canPop()) {
-          context.pop();
-        } else {
-          context.go('/explore', extra: ScreenSwipeDirection.right);
-        }
-      },
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -36,7 +28,7 @@ class HomeHeader extends ConsumerWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: dark
-                ? const [Color(0xff141418), Color(0xff0b0b0d)]
+                ? const [PgTheme.darkHeader, PgTheme.darkCanvas]
                 : const [Color(0xff4a2d4b), PgTheme.brandStrong],
           ),
           border: dark
@@ -96,21 +88,47 @@ class HomeHeader extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        IconButton(
-                          color: Colors.white,
-                          tooltip: 'Explore listings',
-                          onPressed: () {
-                            if (context.canPop()) {
-                              context.pop();
-                            } else {
-                              context.go(
-                                '/explore',
-                                extra: ScreenSwipeDirection.right,
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.travel_explore_rounded),
+                        Tooltip(
+                          message: 'Explore listings',
+                          child: FilledButton.tonalIcon(
+                            onPressed: () {
+                              if (context.canPop()) {
+                                context.pop();
+                              } else {
+                                context.go(
+                                  '/explore',
+                                  extra: ScreenSwipeDirection.right,
+                                );
+                              }
+                            },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: dark
+                                  ? Theme.of(context).colorScheme.primaryContainer
+                                  : Colors.white.withValues(alpha: 0.18),
+                              foregroundColor: dark
+                                  ? Theme.of(context).colorScheme.onPrimaryContainer
+                                  : Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              minimumSize: const Size(0, 38),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.travel_explore_rounded,
+                              size: 16,
+                            ),
+                            label: const Text(
+                              'User',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
                         ),
+                        const SizedBox(width: 2),
                         IconButton(
                           color: Colors.white,
                           tooltip: 'Profile and settings',
@@ -162,7 +180,6 @@ class HomeHeader extends ConsumerWidget {
           ),
         ),
       ),
-    ),
     );
   }
 }

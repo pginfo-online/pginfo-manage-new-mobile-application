@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import androidx.core.os.BundleCompat
@@ -23,9 +24,25 @@ class MainActivity : FlutterFragmentActivity() {
     private var smsChannel: MethodChannel? = null
     private var smsReceiver: BroadcastReceiver? = null
     private var smsListenerId: Int? = null
-    private val verificationCode = Regex("""^<#> Dear User, aiBus login verification code is ([0-9]{4})\.""")
+    private val verificationCode = Regex("""(?<![A-Za-z0-9])([0-9]{4})(?![A-Za-z0-9])""")
     private var phoneNumberChannel: MethodChannel? = null
     private var phoneNumberResult: MethodChannel.Result? = null
+
+    private var consentListenerId: Int? = null
+    private val consentPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val id = consentListenerId
+        consentListenerId = null
+        if (id != null && smsListenerId == id) {
+            val message = result.data?.getStringExtra(SmsRetriever.EXTRA_SMS_MESSAGE).orEmpty()
+            if (result.resultCode == Activity.RESULT_OK) deliverCode(id, message) else stopSmsListener()
+        }
+    }
+
+    private fun deliverCode(id: Int, message: String) {
+        val code = verificationCode.findAll(message).singleOrNull()?.value
+        stopSmsListener()
+        if (code != null) smsChannel?.invokeMethod("code", mapOf("id" to id, "code" to code))
+    }
 
     private val phoneNumberPicker =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -85,10 +102,19 @@ class MainActivity : FlutterFragmentActivity() {
                 val extras = intent.extras ?: return
                 val status = BundleCompat.getParcelable(extras, SmsRetriever.EXTRA_STATUS, Status::class.java)
                 if (status?.statusCode == CommonStatusCodes.SUCCESS) {
-                    val message = extras.getString(SmsRetriever.EXTRA_SMS_MESSAGE).orEmpty()
-                    val code = verificationCode.find(message)?.groupValues?.get(1)
-                    stopSmsListener()
-                    if (code != null) smsChannel?.invokeMethod("code", mapOf("id" to id, "code" to code))
+                    val consent = BundleCompat.getParcelable(extras, SmsRetriever.EXTRA_CONSENT_INTENT, Intent::class.java)
+                    if (consent != null) {
+                        if (consentListenerId == null) {
+                            consentListenerId = id
+                            try { consentPicker.launch(consent) }
+                            catch (_: android.content.ActivityNotFoundException) {
+                                consentListenerId = null
+                                stopSmsListener()
+                            }
+                        }
+                    } else {
+                        deliverCode(id, extras.getString(SmsRetriever.EXTRA_SMS_MESSAGE).orEmpty())
+                    }
                 } else if (status?.statusCode == CommonStatusCodes.TIMEOUT) {
                     stopSmsListener()
                 }
@@ -102,7 +128,11 @@ class MainActivity : FlutterFragmentActivity() {
             )
             smsReceiver = receiver
             smsListenerId = id
-            SmsRetriever.getClient(this).startSmsRetriever()
+            val client = SmsRetriever.getClient(this)
+            // Locally signed builds receive messages carrying the production signing hash.
+            val task = if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+                client.startSmsUserConsent(null) else client.startSmsRetriever()
+            task
                 .addOnSuccessListener { result.success(null) }
                 .addOnFailureListener {
                     if (smsListenerId == id) stopSmsListener()

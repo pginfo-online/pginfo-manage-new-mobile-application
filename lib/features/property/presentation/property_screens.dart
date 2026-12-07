@@ -202,6 +202,7 @@ class _RoomCard extends StatelessWidget {
                         )
                       : Image.network(
                           room.images.first,
+                          cacheWidth: 240,
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => ColoredBox(
                             color: PgTheme.subtleHeaderBg(context),
@@ -993,7 +994,11 @@ class RoomDetailScreen extends ConsumerWidget {
               if (room.property != null)
                 Text(
                   room.property!.name,
-                  style: Theme.of(context).textTheme.labelMedium,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Theme.of(context).colorScheme.onSurfaceVariant
+                        : Colors.white.withValues(alpha: 0.85),
+                  ),
                 ),
             ],
           ),

@@ -35,13 +35,7 @@ class HomeScreen extends ConsumerWidget {
         const HomeHeader(contentWidth: _homeContentWidth),
         Expanded(
           child: ScreenSwipe(
-            onRightEdge: () async {
-              if (context.canPop()) {
-                context.pop();
-              } else {
-                context.go('/explore', extra: ScreenSwipeDirection.right);
-              }
-            },
+            ignoreLeftEdgeRight: true,
             onRight: () => context.push<void>(
               '/properties/select',
               extra: ScreenSwipeDirection.right,
@@ -117,6 +111,7 @@ class ProfileScreen extends ConsumerWidget {
             title: const Text('Sign out'),
             onTap: () async {
               await ref.read(authRepositoryProvider).logout();
+              if (!context.mounted) return;
               ref.read(selectedOrganizationProvider.notifier).select(null);
               ref.invalidate(sessionProvider);
               ref.invalidate(propertiesProvider);
@@ -127,6 +122,7 @@ class ProfileScreen extends ConsumerWidget {
               ref.invalidate(tenantLedgerProvider);
               ref.invalidate(membersProvider);
               ref.invalidate(organizationsProvider);
+              context.go('/explore');
             },
           ),
         ],

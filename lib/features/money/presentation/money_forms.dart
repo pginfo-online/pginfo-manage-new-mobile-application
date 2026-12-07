@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../app/di/providers.dart';
+import '../../../core/design_system/theme.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/components/common.dart';
 import '../../../shared/models/models.dart';
@@ -909,9 +910,9 @@ class _RecordMoneyPaymentState extends ConsumerState<RecordMoneyPaymentScreen> {
                           '${resident['whatsappNumber'] ?? resident['mobile']}',
                           '',
                         ),
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.chat_outlined,
-                          color: Colors.green,
+                          color: PgTheme.availableBedFg(context),
                         ),
                       ),
                     ],
@@ -956,7 +957,9 @@ class _RecordMoneyPaymentState extends ConsumerState<RecordMoneyPaymentScreen> {
                           Text(
                             receiving == net ? 'Fully paid' : 'Partial payment',
                             style: TextStyle(
-                              color: receiving == net ? Colors.green : null,
+                              color: receiving == net
+                                  ? PgTheme.availableBedFg(context)
+                                  : null,
                             ),
                           ),
                           TextButton(

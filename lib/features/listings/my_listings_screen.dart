@@ -132,6 +132,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
                                         .startsWith('https://')
                                 ? Image.network(
                                     row['thumbnailUrl'] as String,
+                                    cacheWidth: 240,
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, _, _) => Container(
                                       color: scheme.primaryContainer,
@@ -288,8 +289,8 @@ class _StatusBadge extends StatelessWidget {
           status.toUpperCase(),
         ),
       'correction_required' => (
-          const Color(0xfffff4e5),
-          const Color(0xffb45309),
+          PgTheme.warningBg(context),
+          PgTheme.warningFg(context),
           'Needs Edits',
         ),
       _ => (

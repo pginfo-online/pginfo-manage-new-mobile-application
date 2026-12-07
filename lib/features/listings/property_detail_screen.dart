@@ -400,12 +400,32 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
                           coords['lng'] is num) ...[
                         const SizedBox(height: 10),
                         InkWell(
-                          onTap: () => launchUrl(
-                            Uri.parse(
+                          onTap: () async {
+                            final uri = Uri.parse(
                               'https://www.google.com/maps/search/?api=1&query=${coords['lat']},${coords['lng']}',
-                            ),
-                            mode: LaunchMode.externalApplication,
-                          ),
+                            );
+                            try {
+                              if (!await launchUrl(
+                                    uri,
+                                    mode: LaunchMode.externalApplication,
+                                  ) &&
+                                  context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Could not open Google Maps'),
+                                  ),
+                                );
+                              }
+                            } catch (_) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Could not open Google Maps'),
+                                  ),
+                                );
+                              }
+                            }
+                          },
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -782,6 +802,7 @@ class _FullPhotoGalleryScreenState extends State<_FullPhotoGalleryScreen> {
                 child: Center(
                   child: Image.network(
                     widget.photos[i]['url'] as String,
+                    cacheWidth: 1200,
                     fit: BoxFit.contain,
                   ),
                 ),

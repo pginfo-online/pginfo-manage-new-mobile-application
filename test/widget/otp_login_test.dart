@@ -20,6 +20,7 @@ class _AuthAdapter implements HttpClientAdapter {
   int expiresIn = 300;
   int resendAfter = 0;
   bool throttle = false;
+  bool newUser = false;
 
   @override
   Future<ResponseBody> fetch(
@@ -32,6 +33,9 @@ class _AuthAdapter implements HttpClientAdapter {
     switch (options.path) {
       case '/auth/otp/send':
       case '/auth/otp/resend':
+        if (newUser && data['purpose'] == 'LOGIN') {
+          return _response(404, {'detail': 'Account not found'});
+        }
         if (throttle) {
           return _response(429, {
             'title': 'OTP_COOLDOWN',
@@ -178,18 +182,18 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(_phoneHint, null));
 
-    final adapter = _AuthAdapter();
+    final adapter = _AuthAdapter()..newUser = true;
     await _openLogin(tester, adapter);
-    await _tap(tester, 'New to PgInfo? Create account');
-    await tester.enterText(_field('Your name'), 'Asha Kulkarni');
-    await tester.enterText(_field('Organization name'), 'Asha Properties');
     await _tap(tester, 'Use a number from this device');
+    await _tap(tester, 'Get me in');
+    await tester.enterText(_field('Your name'), 'Asha Kulkarni');
+    await _tap(tester, 'Property Manager');
     expect(
       tester.widget<TextFormField>(_field('Mobile number')).controller?.text,
       _mobile,
     );
     await _tap(tester, 'Get me in');
-    expect(adapter.requests.first.data, {
+    expect(adapter.requests.last.data, {
       'mobile': _mobile,
       'purpose': 'REGISTER',
     });
@@ -201,7 +205,6 @@ void main() {
       'otp': '0123',
       'firstName': 'Asha',
       'lastName': 'Kulkarni',
-      'organizationName': 'Asha Properties',
     });
     expect(find.text('Signed in home'), findsOneWidget);
   });

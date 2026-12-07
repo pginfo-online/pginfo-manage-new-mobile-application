@@ -9,26 +9,26 @@ class PgTheme {
   static const negative = Color(0xffed747b);
   static const canvas = Color(0xfff8f4f8);
 
-  // Dark theme palette derived from the reference Mobile OTP Login (matte carbon
-  // black canvas, elevated charcoal surfaces, crisp white high-contrast CTAs,
-  // and muted slate secondary text). Light theme retains the existing palette.
-  static const darkCanvas = Color(0xff0b0b0d);
-  static const darkCard = Color(0xff151519);
-  static const darkHeader = Color(0xff101014);
-  static const darkSurfaceLow = Color(0xff111114);
-  static const darkSurfaceContainer = Color(0xff1c1c21);
-  static const darkSurfaceHigh = Color(0xff232329);
-  static const darkSurfaceHighest = Color(0xff2c2c34);
-  static const darkOutline = Color(0xff3a3a42);
-  static const darkOutlineVariant = Color(0xff25252c);
-  static const darkTextPrimary = Color(0xfff5f5f7);
-  static const darkTextSecondary = Color(0xff8e8e93);
-  static const darkTealAccent = Color(0xff14b8a6);
+  // Refined Warm Charcoal-Plum Dark Palette (Material 3 tonal elevation)
+  static const darkCanvas = Color(0xff110e14);
+  static const darkSurfaceLow = Color(0xff18141c);
+  static const darkHeader = Color(0xff1b1620);
+  static const darkCard = Color(0xff201b25);
+  static const darkSurfaceContainer = Color(0xff26202c);
+  static const darkSurfaceHigh = Color(0xff302937);
+  static const darkSurfaceHighest = Color(0xff3b3343);
+  static const darkOutline = Color(0xff8f7e99);
+  static const darkOutlineVariant = Color(0xff43384b);
+  static const darkTextPrimary = Color(0xfff2edf5);
+  static const darkTextSecondary = Color(0xffbeb3c6);
+  static const darkTealAccent = Color(0xff4fd1c5);
   static const lightTealAccent = Color(0xff0d7c66);
+  static const darkGoldAccent = Color(0xfff3c969);
+  static const lightGoldAccent = Color(0xffb47b09);
 
   static Color availableBedBg(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xff102b20)
+      ? const Color(0xff112e24)
       : const Color(0xffe8f7e8);
 
   static Color availableBedFg(BuildContext context) =>
@@ -38,13 +38,38 @@ class PgTheme {
 
   static Color occupiedBedBg(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xff331518)
+      ? const Color(0xff3b1820)
       : const Color(0xffffe9e9);
 
   static Color occupiedBedFg(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xfff87171)
+      ? const Color(0xffff8a95)
       : const Color(0xffa4233d);
+
+  static Color warningBg(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xff3a2a12)
+      : const Color(0xfffff4e5);
+
+  static Color warningFg(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xfffbbf24)
+      : const Color(0xffb45309);
+
+  static Color infoBg(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xff18283e)
+      : const Color(0xffdbe8f7);
+
+  static Color infoFg(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xff7dd3fc)
+      : const Color(0xff1d4ed8);
+
+  static Color goldAccent(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? darkGoldAccent
+      : lightGoldAccent;
 
   static Color subtleHeaderBg(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
@@ -59,12 +84,12 @@ class PgTheme {
 
   static Color skeletonBase(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xff1b1b20)
+      ? const Color(0xff1d1822)
       : const Color(0xffeee4ee);
 
   static Color skeletonHighlight(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xff282830)
+      ? const Color(0xff2a2331)
       : const Color(0xfff7f1f7);
 
   static Color tealAccent(BuildContext context) =>
@@ -72,27 +97,32 @@ class PgTheme {
       ? darkTealAccent
       : lightTealAccent;
 
-  static ThemeData build(Brightness brightness) {
+  static final _light = _build(Brightness.light);
+  static final _dark = _build(Brightness.dark);
+  static ThemeData build(Brightness brightness) =>
+      brightness == Brightness.dark ? _dark : _light;
+
+  static ThemeData _build(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final scheme = dark
         ? const ColorScheme(
             brightness: Brightness.dark,
-            primary: Colors.white,
-            onPrimary: Color(0xff0b0b0d),
-            primaryContainer: darkSurfaceHigh,
-            onPrimaryContainer: darkTextPrimary,
+            primary: Color(0xffe6b8e0),
+            onPrimary: Color(0xff240b24),
+            primaryContainer: Color(0xff4a2b4a),
+            onPrimaryContainer: Color(0xfffce4fa),
             secondary: darkTealAccent,
-            onSecondary: Color(0xff042f2e),
-            secondaryContainer: Color(0xff122b28),
-            onSecondaryContainer: Color(0xff5eead4),
-            tertiary: Color(0xff34d399),
-            onTertiary: Color(0xff052e16),
-            tertiaryContainer: Color(0xff132a21),
-            onTertiaryContainer: Color(0xffa7f3d0),
-            error: Color(0xffff6b7a),
+            onSecondary: Color(0xff042b28),
+            secondaryContainer: Color(0xff133633),
+            onSecondaryContainer: Color(0xff99f6e4),
+            tertiary: darkGoldAccent,
+            onTertiary: Color(0xff382800),
+            tertiaryContainer: Color(0xff4d3806),
+            onTertiaryContainer: Color(0xfffde68a),
+            error: Color(0xffff7b89),
             onError: Color(0xff2b070c),
-            errorContainer: Color(0xff3d141b),
-            onErrorContainer: Color(0xffffd6da),
+            errorContainer: Color(0xff451821),
+            onErrorContainer: Color(0xffffd9dd),
             surface: darkCard,
             onSurface: darkTextPrimary,
             surfaceDim: darkCanvas,
@@ -109,7 +139,7 @@ class PgTheme {
             scrim: Colors.black,
             inverseSurface: darkTextPrimary,
             onInverseSurface: darkCanvas,
-            inversePrimary: Color(0xff0b0b0d),
+            inversePrimary: Color(0xff623062),
           )
         : ColorScheme.fromSeed(
             seedColor: brand,
@@ -158,14 +188,24 @@ class PgTheme {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
       ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: dark ? scheme.primary : Colors.white,
+        unselectedLabelColor: dark
+            ? darkTextSecondary
+            : Colors.white.withValues(alpha: 0.78),
+        indicatorColor: dark ? scheme.primary : Colors.white,
+        dividerColor: dark
+            ? darkOutlineVariant.withValues(alpha: 0.6)
+            : Colors.white.withValues(alpha: 0.2),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: dark ? darkHeader : null,
-        indicatorColor: dark ? darkSurfaceHigh : scheme.primaryContainer,
+        indicatorColor: dark ? scheme.primaryContainer : scheme.primaryContainer,
         surfaceTintColor: Colors.transparent,
         iconTheme: dark
             ? WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.selected)) {
-                  return const IconThemeData(color: Colors.white);
+                  return IconThemeData(color: scheme.onPrimaryContainer);
                 }
                 return const IconThemeData(color: darkTextSecondary);
               })
@@ -173,10 +213,10 @@ class PgTheme {
         labelTextStyle: dark
             ? WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.selected)) {
-                  return const TextStyle(
-                    color: Colors.white,
+                  return TextStyle(
+                    color: scheme.primary,
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   );
                 }
                 return const TextStyle(
@@ -190,18 +230,30 @@ class PgTheme {
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: dark ? darkCard : scheme.surface,
         surfaceTintColor: Colors.transparent,
+        dragHandleColor: dark ? darkOutline : null,
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: dark ? darkCard : scheme.surface,
         surfaceTintColor: Colors.transparent,
       ),
+      snackBarTheme: dark
+          ? SnackBarThemeData(
+              backgroundColor: darkSurfaceHighest,
+              contentTextStyle: const TextStyle(color: darkTextPrimary),
+              actionTextColor: scheme.primary,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            )
+          : const SnackBarThemeData(behavior: SnackBarBehavior.floating),
       dividerTheme: DividerThemeData(
-        color: scheme.outlineVariant.withValues(alpha: dark ? 0.85 : 1),
+        color: scheme.outlineVariant.withValues(alpha: dark ? 0.75 : 1),
       ),
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor: dark ? Colors.white : scheme.primary,
+        cursorColor: scheme.primary,
         selectionColor: scheme.primary.withValues(alpha: .28),
-        selectionHandleColor: dark ? Colors.white : scheme.primary,
+        selectionHandleColor: scheme.primary,
       ),
       cardTheme: CardThemeData(
         color: scheme.surface,
@@ -209,7 +261,7 @@ class PgTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: dark
-              ? BorderSide(color: darkOutlineVariant.withValues(alpha: 0.7))
+              ? BorderSide(color: darkOutlineVariant.withValues(alpha: 0.65))
               : BorderSide.none,
         ),
       ),
@@ -252,10 +304,10 @@ class PgTheme {
       chipTheme: dark
           ? ChipThemeData(
               backgroundColor: darkSurfaceContainer,
-              selectedColor: Colors.white,
+              selectedColor: scheme.primaryContainer,
               labelStyle: const TextStyle(color: darkTextPrimary),
-              secondaryLabelStyle: const TextStyle(
-                color: darkCanvas,
+              secondaryLabelStyle: TextStyle(
+                color: scheme.onPrimaryContainer,
                 fontWeight: FontWeight.w600,
               ),
               side: const BorderSide(color: darkOutlineVariant),
@@ -289,6 +341,7 @@ class PgSmoothPageTransitionsBuilder extends PageTransitionsBuilder {
       child: child,
       beginOffset: const Offset(1.0, 0.0),
       parallaxOffset: const Offset(-0.22, 0.0),
+      fade: true,
     );
   }
 }
@@ -299,31 +352,32 @@ Widget buildSmoothSlideTransition({
   required Animation<double> secondaryAnimation,
   required Widget child,
   required Offset beginOffset,
-  Offset parallaxOffset = const Offset(-0.20, 0.0),
+  Offset parallaxOffset = const Offset(-0.22, 0.0),
   bool fade = false,
 }) {
   final primaryCurve = CurvedAnimation(
     parent: animation,
     curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
   );
   final secondaryCurve = CurvedAnimation(
     parent: secondaryAnimation,
     curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
   );
 
   final incoming = SlideTransition(
-    position: Tween<Offset>(begin: beginOffset, end: Offset.zero).animate(
-      primaryCurve,
-    ),
+    position: Tween<Offset>(
+      begin: beginOffset,
+      end: Offset.zero,
+    ).animate(primaryCurve),
     textDirection: TextDirection.ltr,
     child: fade
         ? FadeTransition(
             opacity: CurvedAnimation(
               parent: animation,
-              curve: const Interval(0.0, 0.75, curve: Curves.easeOut),
-              reverseCurve: Curves.easeIn,
+              curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
+              reverseCurve: const Interval(0.35, 1.0, curve: Curves.easeIn),
             ),
             child: child,
           )
@@ -332,9 +386,10 @@ Widget buildSmoothSlideTransition({
 
   return RepaintBoundary(
     child: SlideTransition(
-      position: Tween<Offset>(begin: Offset.zero, end: parallaxOffset).animate(
-        secondaryCurve,
-      ),
+      position: Tween<Offset>(
+        begin: Offset.zero,
+        end: parallaxOffset,
+      ).animate(secondaryCurve),
       textDirection: TextDirection.ltr,
       child: incoming,
     ),

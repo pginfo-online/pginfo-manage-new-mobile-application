@@ -3,12 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/design_system/theme.dart';
+import '../core/network/api_client.dart';
 import 'di/providers.dart';
+import 'release_gate.dart';
 import '../shared/components/common.dart';
 import '../shared/components/screen_swipe.dart';
 import '../features/authentication/presentation/login_screen.dart';
 import '../features/listings/explore_screen.dart';
 import '../features/listings/buffets_screen.dart';
+import '../features/listings/buffet_detail_screen.dart';
+import '../features/listings/hotel_detail_screen.dart';
 import '../features/listings/listings_models.dart';
 import '../features/listings/search_screen.dart';
 import '../features/listings/properties_screen.dart';
@@ -32,6 +36,7 @@ import '../features/all/presentation/action_screen.dart';
 String loginDestination(GoRouterState state) {
   final target = state.uri.queryParameters['next'];
   if (const {
+    '/explore/account',
     '/listings/new',
     '/listings/wishlist',
     '/listings/link',
@@ -52,9 +57,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(refresh.dispose);
   ref.listen(sessionProvider, (_, _) => refresh.value++);
   final router = GoRouter(
-    initialLocation: ref.read(sessionProvider).value == null
-        ? '/explore'
-        : '/home',
+    initialLocation: ref.read(sessionProvider).value?.panel ?? '/explore',
     refreshListenable: refresh,
     redirect: (context, state) {
       final session = ref.read(sessionProvider).value;
@@ -75,21 +78,15 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       StatefulShellRoute.indexedStack(
-        pageBuilder: (context, state, shell) => _smoothPage(
-          context,
-          state,
-          ExploreShell(shell: shell),
-        ),
+        pageBuilder: (context, state, shell) =>
+            _smoothPage(context, state, ExploreShell(shell: shell)),
         branches: [
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: '/explore',
-                pageBuilder: (context, state) => _smoothPage(
-                  context,
-                  state,
-                  const ExploreScreen(),
-                ),
+                pageBuilder: (context, state) =>
+                    _smoothPage(context, state, const ExploreScreen()),
               ),
             ],
           ),
@@ -97,11 +94,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/explore/create',
-                pageBuilder: (context, state) => _smoothPage(
-                  context,
-                  state,
-                  const CreateMenu(),
-                ),
+                pageBuilder: (context, state) =>
+                    _smoothPage(context, state, const CreateMenu()),
               ),
             ],
           ),
@@ -109,11 +103,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/explore/buffets',
-                pageBuilder: (context, state) => _smoothPage(
-                  context,
-                  state,
-                  const BuffetsScreen(),
-                ),
+                pageBuilder: (context, state) =>
+                    _smoothPage(context, state, const BuffetsScreen()),
               ),
             ],
           ),
@@ -121,11 +112,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/explore/account',
-                pageBuilder: (context, state) => _smoothPage(
-                  context,
-                  state,
-                  const ExploreAccountScreen(),
-                ),
+                pageBuilder: (context, state) =>
+                    _smoothPage(context, state, const ExploreAccountScreen()),
               ),
             ],
           ),
@@ -177,6 +165,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/explore/buffets/:id',
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          BuffetDetailScreen(id: state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
+        path: '/explore/hotels/:id',
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          HotelDetailScreen(id: state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
         path: '/login',
         pageBuilder: (context, state) => _smoothPage(
           context,
@@ -205,11 +209,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             _smoothPage(context, state, const ListingCreateScreen()),
       ),
       StatefulShellRoute.indexedStack(
-        pageBuilder: (context, state, shell) => _smoothPage(
-          context,
-          state,
-          MainShell(shell: shell),
-        ),
+        pageBuilder: (context, state, shell) =>
+            _smoothPage(context, state, MainShell(shell: shell)),
         branches: [
           StatefulShellBranch(
             routes: [
@@ -344,6 +345,29 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  final storage = ref.read(storageProvider);
+  var writes = Future<void>.value();
+  String? previous;
+  void rememberPanel() {
+    final session = ref.read(sessionProvider).value;
+    final path =
+        router.routerDelegate.currentConfiguration.lastOrNull?.matchedLocation;
+    if (path == null || path == '/profile') return;
+    if (session == null || path == '/login') return;
+    final panel = path.startsWith('/explore') || path.startsWith('/listings')
+        ? '/explore'
+        : '/home';
+    final key = 'panel:${session.scope}';
+    if (previous == '$key:$panel') return;
+    previous = '$key:$panel';
+    writes = writes
+        .then((_) => storage.write(key: key, value: panel))
+        .catchError((Object _) {
+          previous = null;
+        });
+  }
+
+  router.routerDelegate.addListener(rememberPanel);
   ref.onDispose(router.dispose);
   return router;
 });
@@ -361,9 +385,10 @@ Page<void> _smoothPage(
   final (beginOffset, parallaxOffset) = switch (direction) {
     ScreenSwipeDirection.left => (const Offset(1, 0), const Offset(-0.22, 0)),
     ScreenSwipeDirection.right => (const Offset(-1, 0), const Offset(0.22, 0)),
-    _ => fade
-        ? (const Offset(0.06, 0), const Offset(-0.04, 0))
-        : (const Offset(1, 0), const Offset(-0.22, 0)),
+    _ =>
+      fade
+          ? (const Offset(0.06, 0), const Offset(-0.04, 0))
+          : (const Offset(1, 0), const Offset(-0.22, 0)),
   };
   return CustomTransitionPage<void>(
     key: state.pageKey,
@@ -390,6 +415,7 @@ class PgInfoApp extends ConsumerWidget {
     final session = ref.watch(sessionProvider);
     if ((!session.hasValue && session.isLoading) || session.hasError) {
       return MaterialApp(
+        themeMode: ref.watch(themeModeProvider).value ?? ThemeMode.system,
         theme: PgTheme.build(Brightness.light),
         darkTheme: PgTheme.build(Brightness.dark),
         home: Scaffold(
@@ -406,6 +432,7 @@ class PgInfoApp extends ConsumerWidget {
     }
     return MaterialApp.router(
       title: 'PgInfo',
+      builder: (_, child) => ReleaseGate(child: child!),
       themeMode: ref.watch(themeModeProvider).value ?? ThemeMode.system,
       theme: PgTheme.build(Brightness.light),
       darkTheme: PgTheme.build(Brightness.dark),

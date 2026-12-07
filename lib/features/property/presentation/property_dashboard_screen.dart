@@ -384,7 +384,10 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Delete', style: TextStyle(color: Colors.red)),
+              child: Text(
+                'Delete',
+                style: TextStyle(color: Theme.of(dialog).colorScheme.error),
+              ),
             ),
           ],
         ),
@@ -471,9 +474,11 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
                     ),
                     TextButton(
                       onPressed: busy ? null : () => action(delete: true),
-                      child: const Text(
+                      child: Text(
                         'Delete Room',
-                        style: TextStyle(color: Colors.red),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
                     ),
                   ],
@@ -527,6 +532,7 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
                                       )
                                     : Image.network(
                                         room.images.first,
+                                        cacheWidth: 200,
                                         fit: BoxFit.cover,
                                         errorBuilder: (_, _, _) => ColoredBox(
                                           color: headerBg,
@@ -708,7 +714,18 @@ void showRoomDetailsSheet(
                                     )
                                   : Image.network(
                                       room.images.first,
+                                      cacheWidth: 280,
                                       fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => ColoredBox(
+                                        color: PgTheme.subtleHeaderBg(context),
+                                        child: Icon(
+                                          Icons.bed,
+                                          size: 50,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                        ),
+                                      ),
                                     ),
                             ),
                           ),

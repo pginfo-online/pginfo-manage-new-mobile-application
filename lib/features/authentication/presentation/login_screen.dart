@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/di/providers.dart';
 import '../../../core/design_system/theme.dart';
-import '../otp_challenge.dart';
 import 'phone_otp_form.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -17,15 +16,16 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginState extends ConsumerState<LoginScreen> {
-  bool _register = false;
   bool _busy = false;
   final _formKey = GlobalKey<PhoneOtpFormState>();
 
-  Future<void> _finishAuthentication() async {
+  Future<void> _finishAuthentication(String? panel) async {
     if (!mounted) return;
+    final router = GoRouter.of(context);
+    final destination = panel ?? widget.destination;
     ref.invalidate(sessionProvider);
     await ref.read(sessionProvider.future);
-    if (mounted) context.go(widget.destination);
+    router.go(destination);
   }
 
   void _handleBack() {
@@ -43,7 +43,7 @@ class _LoginState extends ConsumerState<LoginScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final bgColor = dark ? PgTheme.darkCanvas : PgTheme.canvas;
+    final bgColor = PgTheme.secondaryBg(context);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
@@ -51,13 +51,12 @@ class _LoginState extends ConsumerState<LoginScreen> {
         backgroundColor: bgColor,
         body: Stack(
           children: [
-            // Subtle architectural & phone watermark backdrop matching ref-1
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(
                   painter: _LoginBackdropPainter(
-                    color: (dark ? Colors.white : PgTheme.brand).withValues(
-                      alpha: dark ? 0.032 : 0.035,
+                    color: (dark ? scheme.primary : PgTheme.brand).withValues(
+                      alpha: dark ? 0.045 : 0.035,
                     ),
                   ),
                 ),
@@ -78,9 +77,15 @@ class _LoginState extends ConsumerState<LoginScreen> {
                               message: 'Go back',
                               child: Material(
                                 color: dark
-                                    ? const Color(0xff18181d)
+                                    ? PgTheme.darkSurfaceContainer
                                     : Colors.white,
-                                shape: const CircleBorder(),
+                                shape: CircleBorder(
+                                  side: BorderSide(
+                                    color: scheme.outlineVariant.withValues(
+                                      alpha: dark ? 0.65 : 0.45,
+                                    ),
+                                  ),
+                                ),
                                 child: InkWell(
                                   customBorder: const CircleBorder(),
                                   onTap: _busy ? null : _handleBack,
@@ -96,31 +101,35 @@ class _LoginState extends ConsumerState<LoginScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: _busy
-                                      ? null
-                                      : () => setState(
-                                          () => _register = !_register,
-                                        ),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: scheme.onSurfaceVariant,
-                                    minimumSize: const Size(48, 48),
+                            const Spacer(),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: scheme.primaryContainer.withValues(
+                                  alpha: dark ? 0.45 : 0.65,
+                                ),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.verified_user_outlined,
+                                    size: 14,
+                                    color: scheme.onPrimaryContainer,
                                   ),
-                                  child: Text(
-                                    _register
-                                        ? 'Already have an account? Sign in'
-                                        : 'New to PgInfo? Create account',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'OTP Secured',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.onPrimaryContainer,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
                           ],
@@ -128,12 +137,9 @@ class _LoginState extends ConsumerState<LoginScreen> {
                       ),
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                          padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
                           child: PhoneOtpForm(
                             key: _formKey,
-                            purpose: _register
-                                ? OtpPurpose.register
-                                : OtpPurpose.login,
                             onBusyChanged: (value) =>
                                 setState(() => _busy = value),
                             onAuthenticated: _finishAuthentication,
@@ -165,7 +171,6 @@ class _LoginBackdropPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
-    // Minimalist crown motif near top center (subtle nod to ref-1)
     final crown = Path()
       ..moveTo(size.width * 0.42, size.height * 0.14)
       ..lineTo(size.width * 0.45, size.height * 0.09)
@@ -175,7 +180,6 @@ class _LoginBackdropPainter extends CustomPainter {
       ..close();
     canvas.drawPath(crown, stroke);
 
-    // Subtle lightning bolt on right side
     final bolt = Path()
       ..moveTo(size.width * 0.86, size.height * 0.42)
       ..lineTo(size.width * 0.78, size.height * 0.50)
@@ -183,7 +187,6 @@ class _LoginBackdropPainter extends CustomPainter {
       ..lineTo(size.width * 0.77, size.height * 0.59);
     canvas.drawPath(bolt, stroke);
 
-    // Subtle loop doodle on left side
     final loop = Path()
       ..moveTo(-12, size.height * 0.46)
       ..cubicTo(
@@ -196,7 +199,6 @@ class _LoginBackdropPainter extends CustomPainter {
       );
     canvas.drawPath(loop, stroke);
 
-    // Soft geometric home/building outline bottom right
     final house = Path()
       ..moveTo(size.width * 0.74, size.height * 0.74)
       ..lineTo(size.width * 0.86, size.height * 0.67)

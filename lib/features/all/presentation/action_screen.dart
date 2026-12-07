@@ -1019,6 +1019,24 @@ class _MessageState extends ConsumerState<_MessageScreen> {
   final message = TextEditingController();
   final phone = TextEditingController();
   XFile? attachment;
+  late final Future<Resident?> _residentFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _residentFuture = widget.residentId == null
+        ? Future.value(null)
+        : ref
+              .read(operationsViewModelProvider)
+              .resident(widget.residentId!)
+              .then((resident) {
+                if (mounted && phone.text.isEmpty && resident.mobile.isNotEmpty) {
+                  phone.text = resident.mobile;
+                }
+                return resident;
+              });
+  }
+
   @override
   void dispose() {
     message.dispose();
@@ -1041,15 +1059,8 @@ class _MessageState extends ConsumerState<_MessageScreen> {
     return Scaffold(
       appBar: const PgHeader(title: 'WhatsApp message'),
       body: FutureBuilder<Resident?>(
-        future: widget.residentId == null
-            ? Future.value(null)
-            : ref
-                  .read(operationsViewModelProvider)
-                  .resident(widget.residentId!),
+        future: _residentFuture,
         builder: (context, snap) {
-          if (phone.text.isEmpty && snap.data?.mobile != null) {
-            phone.text = snap.data!.mobile;
-          }
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [

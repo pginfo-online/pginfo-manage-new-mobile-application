@@ -122,15 +122,17 @@ class _HomeArtwork extends StatelessWidget {
   final double width;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: width,
-    child: AspectRatio(
-      aspectRatio: 1058 / 1487,
-      child: Material(
-        color: const Color(0xffe2eeed),
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      width: width,
+      child: AspectRatio(
+        aspectRatio: 1058 / 1487,
+        child: Material(
+          color: dark ? PgTheme.darkSurfaceContainer : const Color(0xffe2eeed),
+          borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
           onTap: () => showDialog<void>(
             context: context,
             builder: (context) => Dialog.fullscreen(
@@ -170,4 +172,5 @@ class _HomeArtwork extends StatelessWidget {
       ),
     ),
   );
+  }
 }

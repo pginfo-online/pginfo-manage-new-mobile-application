@@ -45,6 +45,7 @@ Future<void> _openHome(
         pagedListProvider.overrideWith2(_EmptyDirectory.new),
         sessionProvider.overrideWith(
           (ref) async => (
+            panel: '/home',
             scope: 'selectedProperty:user:org',
             organizationId: 'org',
             propertyId: null,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +9,7 @@ import '../../shared/models/models.dart';
 
 typedef LocalSession = ({
   String scope,
+  String panel,
   String? organizationId,
   String? propertyId,
 });
@@ -18,13 +21,24 @@ final sessionProvider = FutureProvider<LocalSession?>((ref) async {
   final claims = readAccessTokenClaims(token);
   final user = claims?['sub'];
   if (user is! String || user.isEmpty) return null;
+  final exp = claims?['exp'];
+  if (exp is num &&
+      DateTime.now().millisecondsSinceEpoch >= exp.toInt() * 1000) {
+    final refreshToken = await storage.read(key: 'refreshToken');
+    if (refreshToken == null || refreshToken.isEmpty) return null;
+  }
   final org = claims?['orgId'];
   final organizationId = org is String ? org : null;
   final scope = 'selectedProperty:$user:${organizationId ?? ''}';
+  final preferences = await Future.wait([
+    storage.read(key: scope),
+    storage.read(key: 'panel:$scope'),
+  ]);
   return (
+    panel: preferences[1] == '/explore' ? '/explore' : '/home',
     scope: scope,
     organizationId: organizationId,
-    propertyId: await storage.read(key: scope),
+    propertyId: preferences[0],
   );
 });
 final selectedPropertyProvider = NotifierProvider<SelectedProperty, String?>(
@@ -137,13 +151,13 @@ class AuthRepository {
     required String otp,
     required String firstName,
     String? lastName,
-    required String organizationName,
+    String? organizationName,
   }) => _authenticate('/auth/otp/register', {
     'mobile': mobile,
     'otp': otp,
     'firstName': firstName,
     'lastName': ?lastName,
-    'organizationName': organizationName,
+    'organizationName': ?organizationName,
   });
 
   Future<void> _authenticate(String path, Map<String, dynamic> data) async {
@@ -161,12 +175,14 @@ class AuthRepository {
 
   Future<void> logout() async {
     final refresh = await api.storage.read(key: 'refreshToken');
-    if (refresh != null) {
-      try {
-        await api.post('/auth/logout', {'refreshToken': refresh});
-      } catch (_) {}
-    }
     await api.clearTokens();
+    if (refresh != null) {
+      unawaited(
+        api
+            .post('/auth/logout', {'refreshToken': refresh})
+            .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+      );
+    }
   }
 }
 

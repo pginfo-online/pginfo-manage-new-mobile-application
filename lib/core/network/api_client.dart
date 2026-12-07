@@ -64,8 +64,14 @@ class ApiClient {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          if (!options.path.startsWith('/auth/otp/')) {
-            final token = await storage.read(key: 'accessToken');
+          final public =
+              options.path.startsWith('/auth/otp/') ||
+              options.path.startsWith('/mobile/releases/') ||
+              options.path.startsWith('/listings/dining/') ||
+              options.path == '/auth/logout';
+          if (!public) {
+            final token = _cachedAccessToken ?? await storage.read(key: 'accessToken');
+            _cachedAccessToken = token;
             if (token != null && options.extra['retried'] != true) {
               options.headers['Authorization'] = 'Bearer $token';
             }
@@ -131,6 +137,7 @@ class ApiClient {
   final VoidCallback? onSessionExpired;
   late final Dio dio;
   Future<String>? _refreshing;
+  String? _cachedAccessToken;
 
   bool _sameSession(String previous, String current) {
     final before = readAccessTokenClaims(previous);
@@ -196,9 +203,11 @@ class ApiClient {
   }
 
   Future<void> saveTokens(Map<String, dynamic> tokens) async {
+    final access = tokens['accessToken'] as String?;
+    _cachedAccessToken = access;
     await storage.write(
       key: 'accessToken',
-      value: tokens['accessToken'] as String?,
+      value: access,
     );
     if (tokens['refreshToken'] != null) {
       await storage.write(
@@ -209,6 +218,7 @@ class ApiClient {
   }
 
   Future<void> clearTokens() async {
+    _cachedAccessToken = null;
     await storage.delete(key: 'accessToken');
     await storage.delete(key: 'refreshToken');
   }
@@ -310,8 +320,10 @@ class ApiClient {
             return ('image/png', 'png');
           }
           if (header.length >= 12 &&
-              ascii.decode(header.sublist(0, 4), allowInvalid: true) == 'RIFF' &&
-              ascii.decode(header.sublist(8, 12), allowInvalid: true) == 'WEBP') {
+              ascii.decode(header.sublist(0, 4), allowInvalid: true) ==
+                  'RIFF' &&
+              ascii.decode(header.sublist(8, 12), allowInvalid: true) ==
+                  'WEBP') {
             return ('image/webp', 'webp');
           }
         } finally {
@@ -324,6 +336,7 @@ class ApiClient {
     if (lower.endsWith('.webp')) return ('image/webp', 'webp');
     return ('image/jpeg', 'jpg');
   }
+
   Future<dynamic> put(String path, Map<String, dynamic> data) =>
       _request(() => dio.put<dynamic>(path, data: data));
 

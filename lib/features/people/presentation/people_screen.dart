@@ -52,7 +52,10 @@ class _TenantsTab extends ConsumerStatefulWidget {
   ConsumerState<_TenantsTab> createState() => _TenantsState();
 }
 
-class _TenantsState extends ConsumerState<_TenantsTab> {
+class _TenantsState extends ConsumerState<_TenantsTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   String search = '';
   String? status;
   Timer? debounce;
@@ -165,6 +168,7 @@ class _TenantsState extends ConsumerState<_TenantsTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final propertyId = ref.watch(selectedPropertyProvider);
     ref.listen(selectedPropertyProvider, (_, _) {
       setState(() {
@@ -414,7 +418,10 @@ class _LeadsTab extends ConsumerStatefulWidget {
   ConsumerState<_LeadsTab> createState() => _LeadsState();
 }
 
-class _LeadsState extends ConsumerState<_LeadsTab> {
+class _LeadsState extends ConsumerState<_LeadsTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   String search = '';
   String status = 'All';
   Timer? debounce;
@@ -426,6 +433,7 @@ class _LeadsState extends ConsumerState<_LeadsTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final property = ref.watch(selectedPropertyProvider);
     final query = PagedQuery(
       path: '/leads',
@@ -533,7 +541,10 @@ class _TeamTab extends ConsumerStatefulWidget {
   ConsumerState<_TeamTab> createState() => _TeamState();
 }
 
-class _TeamState extends ConsumerState<_TeamTab> {
+class _TeamState extends ConsumerState<_TeamTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   String search = '';
   Timer? debounce;
   @override
@@ -544,6 +555,7 @@ class _TeamState extends ConsumerState<_TeamTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final activeOrganization = ref.watch(selectedOrganizationProvider);
     final orgId =
         activeOrganization ??

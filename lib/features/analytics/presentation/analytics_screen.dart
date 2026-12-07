@@ -369,7 +369,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
             _line(
               'Rent Defaulters',
               '${_n(op, 'rentDefaulters')}',
-              Colors.purple,
+              colors.tertiary,
             ),
             _line(
               'Available Deposits',
@@ -379,7 +379,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
             _line(
               'Pending Deposits',
               _r(f, 'pendingDepositsPaise'),
-              Colors.orange,
+              PgTheme.warningFg(context),
             ),
             _line('$window Profit', _r(f, 'monthProfitPaise'), _green),
             _line('Potential Rent', _r(f, 'potentialRentPaise'), colors.primary),
@@ -433,9 +433,9 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         _chart('Live Dues', [
           ('Total dues', _n(f, 'outstandingBalancePaise'), colors.primary),
           ('Overdue', _n(f, 'overdueDuesPaise'), _red),
-          ('Due today', _n(f, 'todayDuesPaise'), Colors.orange),
+          ('Due today', _n(f, 'todayDuesPaise'), PgTheme.warningFg(context)),
           ('Due this week', _n(f, 'weekDuesPaise'), _green),
-          ('Due later', _n(f, 'futureDuesPaise'), Colors.purple),
+          ('Due later', _n(f, 'futureDuesPaise'), colors.tertiary),
         ], money: true),
         _panel(
           Column(
@@ -485,7 +485,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         ),
         _chart('Collection Status', [
           ('Period dues', _n(f, 'monthOutstandingPaise'), colors.primary),
-          ('Past dues', _n(f, 'pastDuesPaise'), const Color(0xffdbe8f7)),
+          ('Past dues', _n(f, 'pastDuesPaise'), PgTheme.infoFg(context)),
         ], money: true),
       ],
     ]);
@@ -562,7 +562,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                         _line(
                           'Reserved',
                           '${_n(op, 'reservedBeds')}',
-                          Colors.orange,
+                          PgTheme.warningFg(context),
                         ),
                       _line(
                         'Available',
@@ -671,7 +671,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         (
           '7–30 days',
           _n(_part(op, 'complaintAgeing'), 'days7To30'),
-          Colors.orange,
+          PgTheme.warningFg(context),
         ),
         ('Over 30 days', _n(_part(op, 'complaintAgeing'), 'over30Days'), _red),
       ]),

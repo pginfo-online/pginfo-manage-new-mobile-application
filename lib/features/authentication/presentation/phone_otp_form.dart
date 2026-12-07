@@ -9,19 +9,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/di/providers.dart';
 import '../../../core/design_system/theme.dart';
 import '../../../core/network/api_client.dart';
+import '../../../shared/components/common.dart';
 import '../otp_challenge.dart';
 
 class PhoneOtpForm extends ConsumerStatefulWidget {
   const PhoneOtpForm({
     super.key,
-    required this.purpose,
     required this.onBusyChanged,
     required this.onAuthenticated,
   });
 
-  final OtpPurpose purpose;
   final ValueChanged<bool> onBusyChanged;
-  final Future<void> Function() onAuthenticated;
+  final Future<void> Function(String? panel) onAuthenticated;
 
   @override
   ConsumerState<PhoneOtpForm> createState() => PhoneOtpFormState();
@@ -31,9 +30,9 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   static const _phoneHint = MethodChannel(
     'com.pginfo.onlinee/phone_number_hint',
   );
-
   static const _sms = MethodChannel('com.pginfo.onlinee/sms_retriever');
   static int _nextListenerId = 0;
+
   int? _listenerId;
   String? _detectedCode;
   bool _sending = false;
@@ -41,8 +40,15 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   final _form = GlobalKey<FormState>();
   final _mobile = TextEditingController();
   final _code = TextEditingController();
+  final _codeFocus = FocusNode();
   final _name = TextEditingController();
-  final _organization = TextEditingController();
+  final _tick = ValueNotifier<int>(0);
+
+  late final TapGestureRecognizer _termsRecognizer;
+  late final TapGestureRecognizer _privacyRecognizer;
+
+  String? _newMobile;
+  String? _panel;
 
   Timer? _timer;
   OtpChallenge? _challenge;
@@ -54,7 +60,8 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   bool _busy = false;
   bool _requestingHint = false;
 
-  bool get _register => widget.purpose == OtpPurpose.register;
+  bool get _register =>
+      _newMobile != null && _newMobile == normalizeIndianPhone(_mobile.text);
   bool get _canSuggestPhone =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   bool get _hasCountdown => [
@@ -63,8 +70,6 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
     _verifyAt,
   ].any((deadline) => _remaining(deadline) > 0);
 
-  /// Allows the parent [LoginScreen] back button to step back from OTP entry
-  /// to the mobile number step cleanly.
   bool handleBack() {
     if (_challenge != null) {
       _changeNumber();
@@ -82,15 +87,11 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
   @override
   void initState() {
     super.initState();
+    _termsRecognizer = TapGestureRecognizer()
+      ..onTap = () => _showLegalSheet('Terms of Service');
+    _privacyRecognizer = TapGestureRecognizer()
+      ..onTap = () => _showLegalSheet('Privacy Policy');
     if (_canSuggestPhone) _sms.setMethodCallHandler(_onSms);
-  }
-
-  @override
-  void didUpdateWidget(covariant PhoneOtpForm oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.purpose != widget.purpose) {
-      _changeNumber();
-    }
   }
 
   Future<void> _onSms(MethodCall call) async {
@@ -107,15 +108,22 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         _challenge != null &&
         _remaining(_expiresAt) > 0 &&
         _code.text.isEmpty) {
-      _fillCode(code);
+      _fillCode(code, autoSubmit: true);
     }
   }
 
-  void _fillCode(String code) {
+  void _fillCode(String code, {bool autoSubmit = false}) {
     _code.value = TextEditingValue(
       text: code,
       selection: TextSelection.collapsed(offset: code.length),
     );
+    if (autoSubmit && code.length == 4 && !_busy) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_busy && _code.text.length == 4) {
+          unawaited(_verifyCode());
+        }
+      });
+    }
   }
 
   Future<void> _startSmsListener() async {
@@ -126,11 +134,11 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
           .invokeMethod<void>('start', id)
           .timeout(const Duration(seconds: 2));
     } on PlatformException {
-      // The verification field also supports keyboard autofill and manual entry.
+      // Keyboard autofill and manual entry remain available.
     } on MissingPluginException {
       // Google Play services may be unavailable.
     } on TimeoutException {
-      // A slow device service must not prevent requesting a code.
+      // Slow device service must not block OTP requests.
     }
   }
 
@@ -148,10 +156,13 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
     if (_canSuggestPhone) _sms.setMethodCallHandler(null);
     _stopSmsListener();
     _timer?.cancel();
+    _termsRecognizer.dispose();
+    _privacyRecognizer.dispose();
+    _tick.dispose();
     _mobile.dispose();
     _code.dispose();
+    _codeFocus.dispose();
     _name.dispose();
-    _organization.dispose();
     super.dispose();
   }
 
@@ -163,7 +174,7 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         timer.cancel();
         return;
       }
-      setState(() {});
+      _tick.value++;
       if (!_hasCountdown) timer.cancel();
     });
   }
@@ -180,9 +191,9 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
       final hint = await _phoneHint.invokeMethod<String>('requestPhoneNumber');
       if (hint != null) number = normalizeIndianPhone(hint);
     } on PlatformException {
-      // The manual field and platform autofill remain available.
+      // Manual field and platform autofill remain available.
     } on MissingPluginException {
-      // Some Android devices do not have a phone-number hint service.
+      // Device lacks phone-number hint service.
     }
     if (!mounted) return;
     setState(() {
@@ -206,6 +217,10 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         ? _challenge?.mobile
         : normalizeIndianPhone(_mobile.text);
     if (mobile == null) return;
+    if (_register && _panel == null) {
+      setState(() => _error = 'Choose how you want to use PgInfo.');
+      return;
+    }
     FocusScope.of(context).unfocus();
 
     await _runRequest(() async {
@@ -217,7 +232,26 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         if (!mounted) return;
         challenge = await ref
             .read(authRepositoryProvider)
-            .requestOtp(mobile, widget.purpose, resend: resend);
+            .requestOtp(
+              mobile,
+              _register ? OtpPurpose.register : OtpPurpose.login,
+              resend: resend,
+            );
+      } on ApiFailure catch (failure) {
+        _stopSmsListener();
+        final isUnregistered =
+            failure.status == 404 &&
+            (failure.code == 'NOT_FOUND' ||
+                failure.code == 'USER_NOT_FOUND' ||
+                failure.message.toLowerCase().contains('not found'));
+        if (mounted && !resend && !_register && isUnregistered) {
+          setState(() {
+            _newMobile = mobile;
+            _panel = null;
+          });
+          return;
+        }
+        rethrow;
       } catch (_) {
         _stopSmsListener();
         rethrow;
@@ -234,10 +268,15 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         _code.clear();
         final detectedCode = _detectedCode;
         if (detectedCode != null && challenge.expiresIn > Duration.zero) {
-          _fillCode(detectedCode);
+          _fillCode(detectedCode, autoSubmit: true);
         }
       });
       _updateCountdown();
+      if (_detectedCode == null && challenge.expiresIn > Duration.zero) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _codeFocus.requestFocus();
+        });
+      }
     });
   }
 
@@ -262,14 +301,13 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
           otp: code,
           firstName: parts.first,
           lastName: parts.length > 1 ? parts.skip(1).join(' ') : null,
-          organizationName: _organization.text.trim(),
         );
       } else {
         await auth.loginWithOtp(challenge.mobile, code);
       }
       if (mounted) {
         TextInput.finishAutofillContext(shouldSave: false);
-        await widget.onAuthenticated();
+        await widget.onAuthenticated(_register ? _panel : null);
       }
     }, verifying: true);
   }
@@ -358,9 +396,9 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
             children: [
               Text(
                 title,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 12),
               Text(
@@ -383,11 +421,6 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
     final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
     final challenge = _challenge;
-    final expirySeconds = _remaining(_expiresAt);
-    final resendSeconds = _remaining(_resendAt);
-    final verifySeconds = _remaining(_verifyAt);
-    final minutes = (expirySeconds ~/ 60).toString();
-    final seconds = (expirySeconds % 60).toString().padLeft(2, '0');
 
     return AutofillGroup(
       onDisposeAction: AutofillContextAction.cancel,
@@ -401,123 +434,249 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Center(
+                      child: Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer.withValues(
+                            alpha: dark ? 0.55 : 0.7,
+                          ),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: challenge == null
+                              ? const PgLogo(size: 46)
+                              : Icon(
+                                  Icons.sms_outlined,
+                                  size: 30,
+                                  color: scheme.primary,
+                                ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
                     Text(
                       challenge == null
                           ? (_register
-                              ? 'Create your workspace'
-                              : 'Enter your personal number')
-                          : 'Enter verification code',
+                                ? 'Welcome to PgInfo'
+                                : 'Enter your personal number')
+                          : 'Verify your number',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                         letterSpacing: -0.4,
                         color: scheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      challenge == null
-                          ? (_register
-                              ? 'Set up your PG workspace with mobile OTP'
-                              : 'So we can get you in PgInfo')
-                          : 'Code sent to +91 ${challenge.maskedMobile}',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontSize: 15,
-                      ),
-                    ),
-                    const SizedBox(height: 40),
-                    if (challenge == null) ...[
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            height: 52,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                    if (challenge == null)
+                      Text(
+                        _register
+                            ? 'Add your name and choose where to start.'
+                            : 'So we can get you in PgInfo',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 15,
+                        ),
+                      )
+                    else
+                      Center(
+                        child: InkWell(
+                          onTap: _busy ? null : _changeNumber,
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
                             decoration: BoxDecoration(
                               color: dark
-                                  ? const Color(0xff1c1c21)
+                                  ? PgTheme.darkSurfaceContainer
                                   : scheme.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(12),
-                              border: dark
-                                  ? Border.all(
-                                      color: PgTheme.darkOutlineVariant,
-                                    )
-                                  : null,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              '+91',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: scheme.onSurface,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: scheme.outlineVariant.withValues(
+                                  alpha: 0.65,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Semantics(
-                              label: 'Mobile number',
-                              child: TextFormField(
-                                key: const ValueKey('otp-mobile-field'),
-                                controller: _mobile,
-                                enabled: !_busy,
-                                autofocus: true,
-                                keyboardType: TextInputType.phone,
-                                autofillHints: const [
-                                  AutofillHints.telephoneNumber,
-                                ],
-                                cursorColor: dark
-                                    ? const Color(0xffff9f43)
-                                    : scheme.primary,
-                                style: theme.textTheme.headlineSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 1.4,
-                                  color: scheme.onSurface,
-                                ),
-                                decoration: InputDecoration(
-                                  filled: false,
-                                  hintText: '9876543210',
-                                  hintStyle: theme.textTheme.headlineSmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        letterSpacing: 1.4,
-                                        color: scheme.onSurfaceVariant
-                                            .withValues(alpha: 0.4),
-                                      ),
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  errorBorder: InputBorder.none,
-                                  focusedErrorBorder: InputBorder.none,
-                                  disabledBorder: InputBorder.none,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    vertical: 10,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Sent to +91 ${challenge.maskedMobile}',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: scheme.onSurface,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                validator: (value) =>
-                                    normalizeIndianPhone(value ?? '') == null
-                                    ? 'Enter a valid 10-digit Indian mobile number'
-                                    : null,
-                                onFieldSubmitted: (_) =>
-                                    _requestCode(resend: false),
-                              ),
+                                const SizedBox(width: 6),
+                                Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                  color: scheme.primary,
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
+                      ),
+                    const SizedBox(height: 32),
+                    if (challenge == null) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: dark
+                              ? PgTheme.darkCard
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: scheme.outlineVariant.withValues(
+                              alpha: dark ? 0.75 : 0.85,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Container(
+                              height: 44,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: dark
+                                    ? PgTheme.darkSurfaceContainer
+                                    : scheme.surfaceContainerHigh,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                '+91',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Semantics(
+                                label: 'Mobile number',
+                                child: TextFormField(
+                                  key: const ValueKey('otp-mobile-field'),
+                                  controller: _mobile,
+                                  enabled: !_busy,
+                                  autofocus: true,
+                                  keyboardType: TextInputType.phone,
+                                  autofillHints: const [
+                                    AutofillHints.telephoneNumber,
+                                  ],
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(10),
+                                  ],
+                                  cursorColor: scheme.primary,
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.5,
+                                    color: scheme.onSurface,
+                                  ),
+                                  decoration: InputDecoration(
+                                    filled: false,
+                                    hintText: '9876543210',
+                                    hintStyle: theme.textTheme.titleLarge
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          letterSpacing: 1.5,
+                                          color: scheme.onSurfaceVariant
+                                              .withValues(alpha: 0.45),
+                                        ),
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    errorBorder: InputBorder.none,
+                                    focusedErrorBorder: InputBorder.none,
+                                    disabledBorder: InputBorder.none,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
+                                  ),
+                                  validator: (value) =>
+                                      normalizeIndianPhone(value ?? '') == null
+                                      ? 'Enter a valid 10-digit mobile number'
+                                      : null,
+                                  onFieldSubmitted: (_) =>
+                                      _requestCode(resend: false),
+                                ),
+                              ),
+                            ),
+                            ValueListenableBuilder<TextEditingValue>(
+                              valueListenable: _mobile,
+                              builder: (_, val, _) => val.text.isNotEmpty
+                                  ? IconButton(
+                                      tooltip: 'Clear number',
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _mobile.clear(),
+                                      icon: Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ),
                       ),
                       if (_register) ...[
-                        const SizedBox(height: 24),
-                        _registrationField('Your name', _name, min: 1),
-                        _registrationField(
-                          'Organization name',
-                          _organization,
-                          min: 2,
+                        const SizedBox(height: 22),
+                        _registrationField('Full name', _name, min: 1),
+                        const SizedBox(height: 4),
+                        Text(
+                          'How will you use PgInfo?',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _RoleOptionCard(
+                                icon: Icons.explore_outlined,
+                                title: 'Finder',
+                                subtitle: 'Browse stays & buffets',
+                                selected: _panel == '/explore',
+                                onTap: _busy
+                                    ? null
+                                    : () => setState(() => _panel = '/explore'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _RoleOptionCard(
+                                icon: Icons.apartment_rounded,
+                                title: 'Manager',
+                                subtitle: 'Manage PG & rent',
+                                selected: _panel == '/home',
+                                onTap: _busy
+                                    ? null
+                                    : () => setState(() => _panel = '/home'),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                       if (_canSuggestPhone) ...[
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
                         Align(
                           alignment: Alignment.centerLeft,
                           child: TextButton.icon(
@@ -525,7 +684,7 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                                 ? null
                                 : _suggestPhoneNumber,
                             style: TextButton.styleFrom(
-                              foregroundColor: scheme.onSurfaceVariant,
+                              foregroundColor: scheme.primary,
                               minimumSize: const Size(48, 48),
                             ),
                             icon: const Icon(Icons.sim_card_outlined, size: 18),
@@ -542,96 +701,107 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                           ),
                         ),
                     ] else ...[
-                      TextFormField(
+                      _OtpPinField(
                         controller: _code,
-                        enabled: !_busy && expirySeconds > 0,
-                        autofocus: expirySeconds > 0,
-                        autofillHints: const [AutofillHints.oneTimeCode],
-                        keyboardType: TextInputType.number,
-                        textInputAction: TextInputAction.done,
-                        textAlign: TextAlign.center,
-                        enableSuggestions: false,
-                        autocorrect: false,
-                        cursorColor: dark
-                            ? const Color(0xffff9f43)
-                            : scheme.primary,
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 12,
-                          color: scheme.onSurface,
-                        ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(4),
-                        ],
-                        decoration: InputDecoration(
-                          labelText: '4-digit code',
-                          filled: true,
-                          fillColor: dark
-                              ? const Color(0xff16161a)
-                              : Colors.white,
-                          hintText: '• • • •',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide(
-                              color: scheme.outlineVariant,
-                            ),
-                          ),
-                        ),
-                        validator: (value) => (value?.length ?? 0) == 4
-                            ? null
-                            : 'Enter the 4-digit code',
-                        onFieldSubmitted: (_) => _verifyCode(),
+                        focusNode: _codeFocus,
+                        enabled: !_busy,
+                        onCompleted: () {
+                          if (!_busy && _remaining(_expiresAt) > 0) {
+                            unawaited(_verifyCode());
+                          }
+                        },
                       ),
-                      const SizedBox(height: 14),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            expirySeconds > 0
-                                ? 'Expires in $minutes:$seconds'
-                                : 'Code expired',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: expirySeconds > 0
-                                  ? scheme.onSurfaceVariant
-                                  : scheme.error,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: _busy ? null : _changeNumber,
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                            ),
-                            child: const Text('Change number'),
-                          ),
-                        ],
+                      const SizedBox(height: 16),
+                      ValueListenableBuilder<int>(
+                        valueListenable: _tick,
+                        builder: (_, _, _) {
+                          final expirySeconds = _remaining(_expiresAt);
+                          final minutes = (expirySeconds ~/ 60).toString();
+                          final seconds = (expirySeconds % 60)
+                              .toString()
+                              .padLeft(2, '0');
+                          return Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    expirySeconds > 0
+                                        ? Icons.schedule_rounded
+                                        : Icons.error_outline_rounded,
+                                    size: 16,
+                                    color: expirySeconds > 0
+                                        ? scheme.onSurfaceVariant
+                                        : scheme.error,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    expirySeconds > 0
+                                        ? 'Expires in $minutes:$seconds'
+                                        : 'Code expired',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: expirySeconds > 0
+                                          ? scheme.onSurfaceVariant
+                                          : scheme.error,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              TextButton(
+                                onPressed: _busy ? null : _changeNumber,
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                child: const Text('Change number'),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ],
                     if (_error case final message?) ...[
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       Semantics(
                         liveRegion: true,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: 10,
+                            vertical: 12,
                           ),
                           decoration: BoxDecoration(
                             color: scheme.errorContainer.withValues(
-                              alpha: dark ? 0.55 : 0.75,
+                              alpha: dark ? 0.6 : 0.85,
                             ),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: scheme.error.withValues(alpha: 0.35),
+                            ),
                           ),
-                          child: Text(
-                            message,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: dark
-                                  ? scheme.onErrorContainer
-                                  : scheme.error,
-                              fontWeight: FontWeight.w600,
-                            ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.info_outline_rounded,
+                                size: 18,
+                                color: dark
+                                    ? scheme.onErrorContainer
+                                    : scheme.error,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  message,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: dark
+                                        ? scheme.onErrorContainer
+                                        : scheme.error,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -640,7 +810,6 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                 ),
               ),
             ),
-            // Bottom legal disclaimer + full-width pill CTA button matching ref-1
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: RichText(
@@ -659,8 +828,7 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                         decoration: TextDecoration.underline,
                         fontWeight: FontWeight.w600,
                       ),
-                      recognizer: TapGestureRecognizer()
-                        ..onTap = () => _showLegalSheet('Terms of Service'),
+                      recognizer: _termsRecognizer,
                     ),
                     const TextSpan(text: ' & '),
                     TextSpan(
@@ -670,84 +838,146 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                         decoration: TextDecoration.underline,
                         fontWeight: FontWeight.w600,
                       ),
-                      recognizer: TapGestureRecognizer()
-                        ..onTap = () => _showLegalSheet('Privacy Policy'),
+                      recognizer: _privacyRecognizer,
                     ),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 16),
-            if (challenge == null)
-              FilledButton(
-                onPressed: _busy || _requestingHint || resendSeconds > 0
-                    ? null
-                    : () => _requestCode(resend: false),
-                style: FilledButton.styleFrom(
-                  backgroundColor: dark ? Colors.white : PgTheme.brand,
-                  foregroundColor: dark ? PgTheme.darkCanvas : Colors.white,
-                  disabledBackgroundColor: dark
-                      ? Colors.white.withValues(alpha: 0.3)
-                      : null,
-                  minimumSize: const Size(double.infinity, 54),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: Text(
-                  _busy
-                      ? 'Sending code…'
-                      : resendSeconds > 0
-                      ? 'Try again in ${resendSeconds}s'
-                      : 'Get me in',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              )
-            else ...[
-              FilledButton(
-                onPressed: _busy || expirySeconds == 0 || verifySeconds > 0
-                    ? null
-                    : _verifyCode,
-                style: FilledButton.styleFrom(
-                  backgroundColor: dark ? Colors.white : PgTheme.brand,
-                  foregroundColor: dark ? PgTheme.darkCanvas : Colors.white,
-                  minimumSize: const Size(double.infinity, 54),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: Text(
-                  _busy
-                      ? 'Please wait…'
-                      : verifySeconds > 0
-                      ? 'Try again in ${verifySeconds}s'
-                      : _register
-                      ? 'Verify and create account'
-                      : 'Verify and sign in',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextButton(
-                onPressed: _busy || resendSeconds > 0
-                    ? null
-                    : () => _requestCode(resend: true),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                ),
-                child: Text(
-                  resendSeconds > 0
-                      ? 'Resend in ${resendSeconds}s'
-                      : 'Resend code',
-                ),
-              ),
-            ],
+            ValueListenableBuilder<int>(
+              valueListenable: _tick,
+              builder: (_, _, _) {
+                final resendSeconds = _remaining(_resendAt);
+                final expirySeconds = _remaining(_expiresAt);
+                final verifySeconds = _remaining(_verifyAt);
+
+                if (challenge == null) {
+                  return FilledButton(
+                    onPressed: _busy || _requestingHint || resendSeconds > 0
+                        ? null
+                        : () => _requestCode(resend: false),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: scheme.primary,
+                      foregroundColor: scheme.onPrimary,
+                      disabledBackgroundColor: scheme.primary.withValues(
+                        alpha: 0.35,
+                      ),
+                      disabledForegroundColor: scheme.onPrimary.withValues(
+                        alpha: 0.7,
+                      ),
+                      minimumSize: const Size(double.infinity, 54),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    child: _busy
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: scheme.onPrimary,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              const Text(
+                                'Sending code…',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Text(
+                            resendSeconds > 0
+                                ? 'Try again in ${resendSeconds}s'
+                                : 'Get me in',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                  );
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton(
+                      onPressed: _busy || expirySeconds == 0 || verifySeconds > 0
+                          ? null
+                          : _verifyCode,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: scheme.primary,
+                        foregroundColor: scheme.onPrimary,
+                        disabledBackgroundColor: scheme.primary.withValues(
+                          alpha: 0.35,
+                        ),
+                        disabledForegroundColor: scheme.onPrimary.withValues(
+                          alpha: 0.7,
+                        ),
+                        minimumSize: const Size(double.infinity, 54),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: _busy
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: scheme.onPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                const Text(
+                                  'Verifying…',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Text(
+                              verifySeconds > 0
+                                  ? 'Try again in ${verifySeconds}s'
+                                  : _register
+                                  ? 'Verify and create account'
+                                  : 'Verify and sign in',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: _busy || resendSeconds > 0
+                          ? null
+                          : () => _requestCode(resend: true),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      child: Text(
+                        resendSeconds > 0
+                            ? 'Resend in ${resendSeconds}s'
+                            : 'Resend code',
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ],
         ),
       ),
@@ -759,7 +989,7 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
     TextEditingController controller, {
     required int min,
   }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.only(bottom: 14),
     child: TextFormField(
       controller: controller,
       enabled: !_busy,
@@ -774,4 +1004,242 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
       },
     ),
   );
+}
+
+class _RoleOptionCard extends StatelessWidget {
+  const _RoleOptionCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    return Material(
+      color: selected
+          ? scheme.primaryContainer.withValues(alpha: dark ? 0.65 : 0.7)
+          : (dark ? PgTheme.darkCard : Colors.white),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: selected ? scheme.primary : scheme.outlineVariant,
+          width: selected ? 1.8 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 4-cell visual PIN code input backed by a single accessible [TextFormField]
+/// so SMS autofill, paste, keyboard backspace, and TalkBack all work seamlessly.
+class _OtpPinField extends StatefulWidget {
+  const _OtpPinField({
+    required this.controller,
+    required this.focusNode,
+    required this.enabled,
+    required this.onCompleted,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final bool enabled;
+  final VoidCallback onCompleted;
+
+  @override
+  State<_OtpPinField> createState() => _OtpPinFieldState();
+}
+
+class _OtpPinFieldState extends State<_OtpPinField> {
+  String _lastText = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _lastText = widget.controller.text;
+    widget.controller.addListener(_onTextChanged);
+    widget.focusNode.addListener(_onFocusChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onTextChanged);
+    widget.focusNode.removeListener(_onFocusChanged);
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onTextChanged() {
+    final text = widget.controller.text;
+    if (text != _lastText) {
+      final prevLen = _lastText.length;
+      _lastText = text;
+      setState(() {});
+      if (prevLen < 4 && text.length == 4) {
+        widget.onCompleted();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final value = widget.controller.text;
+    final hasFocus = widget.focusNode.hasFocus;
+
+    return Semantics(
+      label: '4-digit verification code',
+      child: GestureDetector(
+        onTap: widget.enabled ? () => widget.focusNode.requestFocus() : null,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: List.generate(4, (index) {
+                final filled = index < value.length;
+                final active =
+                    hasFocus &&
+                    (index == value.length ||
+                        (value.length == 4 && index == 3));
+                final char = filled ? value[index] : '';
+                return Expanded(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    height: 64,
+                    margin: EdgeInsets.only(right: index < 3 ? 12 : 0),
+                    decoration: BoxDecoration(
+                      color: dark
+                          ? (filled
+                                ? PgTheme.darkSurfaceContainer
+                                : PgTheme.darkCard)
+                          : (filled
+                                ? scheme.primaryContainer.withValues(alpha: 0.25)
+                                : Colors.white),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: active
+                            ? scheme.primary
+                            : filled
+                            ? scheme.primary.withValues(alpha: 0.55)
+                            : scheme.outlineVariant,
+                        width: active ? 2 : 1.2,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: filled
+                        ? Text(
+                            char,
+                            style: theme.textTheme.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: scheme.onSurface,
+                            ),
+                          )
+                        : Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: active
+                                  ? scheme.primary.withValues(alpha: 0.55)
+                                  : scheme.outlineVariant.withValues(
+                                      alpha: 0.7,
+                                    ),
+                            ),
+                          ),
+                  ),
+                );
+              }),
+            ),
+            // Transparent interactive TextFormField over the boxes for native
+            // keyboard, paste, SMS autofill, and form validation.
+            Opacity(
+              opacity: 0.01,
+              child: TextFormField(
+                controller: widget.controller,
+                focusNode: widget.focusNode,
+                enabled: widget.enabled,
+                autofocus: true,
+                autofillHints: const [AutofillHints.oneTimeCode],
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                enableSuggestions: false,
+                autocorrect: false,
+                showCursor: false,
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  contentPadding: EdgeInsets.symmetric(vertical: 20),
+                ),
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(4),
+                ],
+                validator: (v) =>
+                    (v?.length ?? 0) == 4 ? null : 'Enter the 4-digit code',
+                onFieldSubmitted: (_) => widget.onCompleted(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -479,6 +479,7 @@ class _WishlistScreenState extends ConsumerState<WishlistScreen> {
                           ? Image.network(
                               (row['photos'] as List).first['thumbnailUrl']
                                   as String,
+                              cacheWidth: 220,
                               fit: BoxFit.cover,
                               errorBuilder: (_, _, _) => Container(
                                 color: scheme.primaryContainer,

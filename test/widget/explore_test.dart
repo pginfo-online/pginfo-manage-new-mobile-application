@@ -47,6 +47,9 @@ class CatalogueApi extends ApiClient {
       'photos': <Map<String, dynamic>>[],
     };
 
+    if (path.startsWith('/listings/dining/')) {
+      return {'items': [], 'next': null};
+    }
     if (path == '/listings/explore/summary') {
       return {
         'selectedCity': {
@@ -55,7 +58,11 @@ class CatalogueApi extends ApiClient {
           'propertyCount': 100,
         },
         'popularCities': [
-          {'id': '6a8698dfcfb45c57ac09ad31', 'name': 'Pune', 'propertyCount': 100},
+          {
+            'id': '6a8698dfcfb45c57ac09ad31',
+            'name': 'Pune',
+            'propertyCount': 100,
+          },
         ],
         'popularLocalities': [
           {
@@ -83,7 +90,11 @@ class CatalogueApi extends ApiClient {
     if (path == '/listings/cities') {
       return {
         'items': [
-          {'id': '6a8698dfcfb45c57ac09ad31', 'name': 'Pune', 'propertyCount': 100},
+          {
+            'id': '6a8698dfcfb45c57ac09ad31',
+            'name': 'Pune',
+            'propertyCount': 100,
+          },
         ],
       };
     }
@@ -161,11 +172,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Sharing Type'), findsOneWidget);
       final sheetScroll = find.byType(Scrollable).last;
-      await tester.scrollUntilVisible(find.text('Gender'), 180, scrollable: sheetScroll);
+      await tester.scrollUntilVisible(
+        find.text('Gender'),
+        180,
+        scrollable: sheetScroll,
+      );
       expect(find.text('Gender'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Monthly Price Range'), 180, scrollable: sheetScroll);
+      await tester.scrollUntilVisible(
+        find.text('Monthly Price Range'),
+        180,
+        scrollable: sheetScroll,
+      );
       expect(find.text('Monthly Price Range'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Amenities'), 180, scrollable: sheetScroll);
+      await tester.scrollUntilVisible(
+        find.text('Amenities'),
+        180,
+        scrollable: sheetScroll,
+      );
       expect(find.text('Amenities'), findsOneWidget);
       await tester.tap(find.text('Apply Filters'));
       await tester.pumpAndSettle();
@@ -209,6 +232,7 @@ void main() {
             apiClientProvider.overrideWithValue(api),
             sessionProvider.overrideWith(
               (ref) async => (
+                panel: '/home',
                 scope: 'selectedProperty:u1:o1',
                 organizationId: 'o1',
                 propertyId: null,
@@ -229,7 +253,7 @@ void main() {
   );
 
   testWidgets(
-    'Explore header expands search bar horizontally, Buffets shows No data, and left-swipe opens PG Management',
+    'Explore header expands search bar horizontally, Buffets shows No upcoming buffets, and left-swipe opens PG Management',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
       final api = CatalogueApi();
@@ -241,10 +265,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap Buffets tab -> No data
+      // Tap Buffets tab -> No upcoming buffets
       await tester.tap(find.text('Buffets'));
       await tester.pumpAndSettle();
-      expect(find.text('No data'), findsOneWidget);
+      expect(find.text('No upcoming buffets'), findsOneWidget);
 
       // Return to Explore tab
       await tester.tap(find.text('Explore'));

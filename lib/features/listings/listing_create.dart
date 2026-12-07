@@ -414,7 +414,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
         ],
       ),
     );
-    areaCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), areaCtrl.dispose);
     if (createdName == null || !mounted) return;
     try {
       final res = await ref.read(apiClientProvider).post(
@@ -733,6 +733,18 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
     final dark = theme.brightness == Brightness.dark;
 
     // Prefill contact phone once when account status resolves
+    ref.listen(listingsAccountStatusProvider, (_, next) {
+      final linkStatus = next.value;
+      if (!_prefilledPhone && linkStatus != null && _phoneCtrl.text.isEmpty) {
+        final phone =
+            (linkStatus['phone'] as String?) ??
+            (linkStatus['centralMobile'] as String?);
+        if (phone != null && RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+          _prefilledPhone = true;
+          _phoneCtrl.text = phone;
+        }
+      }
+    });
     final linkStatus = ref.watch(listingsAccountStatusProvider).value;
     if (!_prefilledPhone && linkStatus != null && _phoneCtrl.text.isEmpty) {
       final phone =
@@ -740,7 +752,11 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
           (linkStatus['centralMobile'] as String?);
       if (phone != null && RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
         _prefilledPhone = true;
-        _phoneCtrl.text = phone;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _phoneCtrl.text.isEmpty) {
+            _phoneCtrl.text = phone;
+          }
+        });
       }
     }
 
@@ -924,6 +940,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
                                   photo.url,
                                   width: 132,
                                   height: 124,
+                                  cacheWidth: 320,
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, _, _) => Container(
                                     width: 132,

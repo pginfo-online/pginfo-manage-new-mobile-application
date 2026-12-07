@@ -60,7 +60,9 @@ class ExploreAccountScreen extends ConsumerWidget {
                         : 'Sign in with mobile OTP to save & list properties',
                   ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push(signedIn ? '/profile' : '/login'),
+                  onTap: () => context.push(
+                    signedIn ? '/profile' : '/login?next=/explore/account',
+                  ),
                 ),
                 if (signedIn) ...[
                   const Divider(height: 1),
@@ -135,7 +137,10 @@ class ExploreAccountScreen extends ConsumerWidget {
                     value: ThemeMode.system,
                     child: Text('System'),
                   ),
-                  DropdownMenuItem(value: ThemeMode.light, child: Text('Light')),
+                  DropdownMenuItem(
+                    value: ThemeMode.light,
+                    child: Text('Light'),
+                  ),
                   DropdownMenuItem(value: ThemeMode.dark, child: Text('Dark')),
                 ],
                 onChanged: (value) async {

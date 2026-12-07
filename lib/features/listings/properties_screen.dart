@@ -829,11 +829,29 @@ class _MapListOverlay extends StatelessWidget {
   final List<Json> items;
   final void Function(String id) onSelect;
 
-  Future<void> _openGoogleMaps(double lat, double lng, String title) async {
+  Future<void> _openGoogleMaps(
+    BuildContext context,
+    double lat,
+    double lng,
+    String title,
+  ) async {
     final uri = Uri.parse(
       'https://www.google.com/maps/search/?api=1&query=$lat,$lng',
     );
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    try {
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
+          context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open Google Maps')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open Google Maps')),
+        );
+      }
+    }
   }
 
   @override
@@ -884,8 +902,12 @@ class _MapListOverlay extends StatelessWidget {
             trailing: IconButton(
               tooltip: 'Open in Google Maps',
               icon: Icon(Icons.directions_outlined, color: scheme.primary),
-              onPressed: () =>
-                  _openGoogleMaps(lat, lng, item['title'] as String? ?? ''),
+              onPressed: () => _openGoogleMaps(
+                context,
+                lat,
+                lng,
+                item['title'] as String? ?? '',
+              ),
             ),
             onTap: () => onSelect(item['_id'] as String),
           ),
