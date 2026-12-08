@@ -253,7 +253,7 @@ void main() {
   );
 
   testWidgets(
-    'Explore header expands search bar horizontally, Buffets shows No upcoming buffets, and left-swipe opens PG Management',
+    'Explore opens property search and Buffets, and left-swipe opens PG Management',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
       final api = CatalogueApi();
@@ -274,21 +274,20 @@ void main() {
       await tester.tap(find.text('Explore'));
       await tester.pumpAndSettle();
 
-      // Expand header search horizontally
       await tester.tap(find.byTooltip('Search properties'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Close search'), findsOneWidget);
+      expect(find.byType(ExploreSearchScreen), findsOneWidget);
       await tester.tap(find.byTooltip('Close search'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Search properties'), findsOneWidget);
 
-      // Right-swipe on Explore must NOT trigger navigation
-      await tester.drag(find.byType(ListView).first, const Offset(150, 0));
+      final search = tester.getRect(find.byTooltip('Search properties'));
+      final hero = Offset(search.center.dx, search.top - 24);
+      await tester.dragFrom(hero, const Offset(150, 0));
       await tester.pumpAndSettle();
       expect(find.text('Manage'), findsOneWidget);
 
-      // Left-swipe on Explore opens PG Management (or redirects to Login when guest)
-      await tester.drag(find.byType(ListView).first, const Offset(-160, 0));
+      await tester.dragFrom(hero, const Offset(-160, 0));
       await tester.pumpAndSettle();
       expect(find.text('Enter your personal number'), findsOneWidget);
     },

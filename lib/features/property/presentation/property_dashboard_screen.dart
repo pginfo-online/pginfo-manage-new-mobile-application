@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/di/providers.dart';
 import '../../../core/design_system/theme.dart';
 import '../../../shared/components/common.dart';
+import '../../../shared/components/tab_scaffold.dart';
 import '../../../shared/models/models.dart';
 import 'property_food_menu.dart';
 
@@ -28,52 +29,36 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final propertyId = ref.watch(selectedPropertyProvider);
+    ref.listen(selectedPropertyProvider, (_, _) => searchTimer?.cancel());
     final rooms = ref.watch(roomsProvider);
     final properties =
         ref.watch(propertiesProvider).asData?.value ?? <Property>[];
     final property = properties.where((p) => p.id == propertyId).firstOrNull;
-    return DefaultTabController(
-      length: 4,
-      child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        appBar: const PgHeader(
-          showProperty: true,
-          bottom: TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            tabs: [
-              Tab(text: 'Room'),
-              Tab(text: 'Listing'),
-              Tab(text: 'Complaint'),
-              Tab(text: 'Food'),
-            ],
+    const empty = _ChooseProperty();
+    return PgTabScaffold(
+      title: 'Property',
+      labels: const ['Rooms', 'Complaints', 'Food'],
+      children: [
+        if (propertyId == null)
+          empty
+        else
+          Scaffold(
+            key: ValueKey(propertyId),
+            floatingActionButton: PgAddButton(
+              label: 'Add room',
+              onPressed: () => context.push('/rooms/new'),
+            ),
+            body: _roomTab(propertyId, property, rooms),
           ),
-        ),
-        floatingActionButton: propertyId == null
-            ? null
-            : PgAddButton(
-                label: 'Add room',
-                onPressed: () => context.push('/rooms/new'),
-              ),
-        body: propertyId == null
-            ? Center(
-                child: FilledButton(
-                  onPressed: () => context.push('/properties/select'),
-                  child: const Text('Select a property'),
-                ),
-              )
-            : TabBarView(
-                children: [
-                  _roomTab(propertyId, property, rooms),
-                  _listingTab(propertyId),
-                  _complaintTab(propertyId),
-                  PropertyFoodMenu(
-                    key: ValueKey(propertyId),
-                    propertyId: propertyId,
-                  ),
-                ],
-              ),
-      ),
+        if (propertyId == null)
+          empty
+        else
+          _ComplaintsTab(key: ValueKey(propertyId), propertyId: propertyId),
+        if (propertyId == null)
+          empty
+        else
+          PropertyFoodMenu(key: ValueKey(propertyId), propertyId: propertyId),
+      ],
     );
   }
 
@@ -95,12 +80,16 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
         ]);
       },
       child: CustomScrollView(
+        key: PageStorageKey('rooms:$propertyId'),
         physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: TextField(
+              child: SearchField(
+                hint: 'Search rooms',
+                maxLength: 100,
                 onChanged: (value) {
                   searchTimer?.cancel();
                   searchTimer = Timer(const Duration(milliseconds: 300), () {
@@ -109,58 +98,33 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
                     }
                   });
                 },
-                decoration: InputDecoration(
-                  hintText: 'Search Rooms',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: IconButton(
-                    tooltip: 'Filter rooms',
-                    onPressed: () => context.push('/rooms/filter'),
-                    icon: const Icon(Icons.filter_list),
-                  ),
+                trailing: PgFilterButton(
+                  label: 'Filter rooms',
+                  active:
+                      ref.watch(roomFilterProvider).isNotEmpty || floor != null,
+                  onPressed: () => context.push('/rooms/filter'),
                 ),
               ),
             ),
           ),
           SliverToBoxAdapter(
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              title: const Text('Total Rooms'),
-              subtitle: Text(property == null ? '…' : '${property.roomCount}'),
-              trailing: IconButton(
-                tooltip: 'View Analytics Dashboard',
-                icon: const Icon(Icons.insights_outlined),
-                onPressed: () => context.push('/analytics'),
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 56,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Row(
                 children: [
-                  ChoiceChip(
-                    label: const Text('Room'),
-                    selected: floor == null,
-                    onSelected: (_) =>
-                        ref.read(roomFloorProvider.notifier).set(null),
-                  ),
-                  for (final choice in const [
-                    ('Ground', '0'),
-                    ('1st', '1'),
-                    ('2nd', '2'),
-                    ('3rd', '3'),
-                    ('Basement', 'Basement'),
-                  ]) ...[
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: Text(choice.$1),
-                      selected: floor == choice.$2,
-                      onSelected: (_) =>
-                          ref.read(roomFloorProvider.notifier).set(choice.$2),
+                  Expanded(
+                    child: Text(
+                      property == null
+                          ? 'Total Rooms'
+                          : 'Total Rooms · ${property.roomCount}',
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                  ],
+                  ),
+                  IconButton(
+                    tooltip: 'View Analytics Dashboard',
+                    icon: const Icon(Icons.insights_outlined),
+                    onPressed: () => context.push('/analytics'),
+                  ),
                 ],
               ),
             ),
@@ -208,11 +172,9 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
           SliverList.builder(
             itemCount: rooms?.length ?? 0,
             itemBuilder: (context, index) => Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: RoomDashboardCard(
-                key: ValueKey(rooms![index].id),
-                room: rooms[index],
-              ),
+              key: ValueKey(rooms![index].id),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: RoomDashboardCard(room: rooms[index]),
             ),
           ),
           if (ref.read(roomsProvider.notifier).hasMore && rooms != null)
@@ -238,100 +200,200 @@ class _PropertyDashboardState extends ConsumerState<PropertyDashboardScreen> {
       ),
     );
   }
+}
 
-  Widget _listingTab(String propertyId) => Consumer(
-    builder: (context, ref, _) {
-      final provider = pagedListProvider(publishedRoomsQuery(propertyId));
-      return PgAsync(
-        value: ref.watch(provider),
-        retry: () => ref.invalidate(provider),
-        placeholder: const SingleChildScrollView(child: PropertyRoomSkeleton()),
-        data: (items) => ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
-          itemCount: items.length + 1,
-          itemBuilder: (context, index) {
-            if (index < items.length) {
-              final room = Room.fromJson(items[index]);
-              return Padding(
-                key: ValueKey(room.id),
-                padding: const EdgeInsets.only(bottom: 12),
-                child: RoomDashboardCard(room: room),
-              );
-            }
-            if (items.isEmpty) {
-              return const Center(child: Text('No rooms are published.'));
-            }
-            if (!ref.read(provider.notifier).hasMore) {
-              return const SizedBox.shrink();
-            }
-            return TextButton(
-              onPressed: () async {
-                try {
-                  await ref.read(provider.notifier).loadMore();
-                } catch (error) {
-                  if (context.mounted) showError(context, error);
-                }
-              },
-              child: const Text('Load more rooms'),
-            );
-          },
-        ),
-      );
-    },
-  );
+class _ChooseProperty extends StatelessWidget {
+  const _ChooseProperty();
 
-  Widget _complaintTab(String id) => Consumer(
-    builder: (context, ref, _) {
-      final provider = pagedListProvider(
-        PagedQuery(path: '/complaints', propertyId: id),
-      );
-      return PgAsync(
-        value: ref.watch(provider),
-        placeholder: const Column(
-          children: [
-            PgCard(child: PgSkeleton(height: 52)),
-            PgCard(child: PgSkeleton(height: 52)),
-          ],
-        ),
-        retry: () => ref.invalidate(provider),
-        data: (items) => ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (items.isEmpty)
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Text('No complaints for this property.'),
-                ),
-              ),
-            for (final item in items)
-              Card(
-                color: PgTheme.cardBg(context),
-                child: ListTile(
-                  onTap: () =>
-                      context.push('/action/complaint?id=${item['id']}'),
-                  title: Text('${item['description'] ?? 'Complaint'}'),
-                  subtitle: Text('${item['status'] ?? ''}'),
-                ),
-              ),
-            if (ref.read(provider.notifier).hasMore)
-              TextButton(
-                onPressed: () async {
-                  try {
-                    await ref.read(provider.notifier).loadMore();
-                  } catch (error) {
-                    if (context.mounted) showError(context, error);
-                  }
-                },
-                child: const Text('Load more complaints'),
-              ),
-          ],
-        ),
-      );
-    },
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.apartment_outlined, size: 36),
+          const SizedBox(height: 12),
+          const Text('Choose a property on Home to manage it.'),
+          TextButton(
+            onPressed: () => context.go('/home'),
+            child: const Text('Go to Home'),
+          ),
+        ],
+      ),
+    ),
   );
 }
+
+class _ComplaintsTab extends ConsumerStatefulWidget {
+  const _ComplaintsTab({super.key, required this.propertyId});
+  final String propertyId;
+
+  @override
+  ConsumerState<_ComplaintsTab> createState() => _ComplaintsTabState();
+}
+
+class _ComplaintsTabState extends ConsumerState<_ComplaintsTab> {
+  Timer? _debounce;
+  String _search = '';
+  Map<String, String> _filters = {};
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _filter() async {
+    final values = await openPgFilters(
+      context,
+      title: 'Filter complaints',
+      values: _filters,
+      groups: const {
+        'status': (
+          title: 'Status',
+          options: {
+            'RECEIVED': 'Received',
+            'VERIFIED': 'Verified',
+            'NEED_MORE_TIME': 'Needs more time',
+            'TEAM_WORKING': 'In progress',
+            'PENDING': 'Pending',
+            'RESOLVED': 'Resolved',
+          },
+        ),
+        'urgency': (
+          title: 'Urgency',
+          options: {
+            'LOW': 'Low',
+            'MEDIUM': 'Medium',
+            'HIGH': 'High',
+            'CRITICAL': 'Critical',
+          },
+        ),
+      },
+    );
+    if (mounted && values != null) setState(() => _filters = values);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = PagedQuery(
+      path: '/complaints',
+      propertyId: widget.propertyId,
+      search: _search,
+      status: _filters['status'],
+      filterName: 'urgency',
+      filterValue: _filters['urgency'],
+    );
+    final provider = pagedListProvider(query);
+    final state = ref.watch(provider);
+    final items = state.value;
+    return RefreshIndicator(
+      onRefresh: () async {
+        await ref.refresh(provider.future).then<void>((_) {});
+      },
+      child: CustomScrollView(
+        key: const PageStorageKey('property-complaints'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            sliver: SliverToBoxAdapter(
+              child: SearchField(
+                hint: 'Search complaints',
+                trailing: PgFilterButton(
+                  label: 'Filter complaints',
+                  active: _filters.isNotEmpty,
+                  onPressed: _filter,
+                ),
+                onChanged: (value) {
+                  _debounce?.cancel();
+                  _debounce = Timer(const Duration(milliseconds: 300), () {
+                    if (mounted) setState(() => _search = value.trim());
+                  });
+                },
+              ),
+            ),
+          ),
+          if (items == null)
+            SliverToBoxAdapter(
+              child: PgAsync(
+                value: state,
+                placeholder: const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: PgSkeleton(height: 60),
+                ),
+                retry: () => ref.invalidate(provider),
+                data: (_) => const SizedBox.shrink(),
+              ),
+            )
+          else if (items.isEmpty)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: Text('No complaints found')),
+              ),
+            )
+          else ...[
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList.builder(
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  return PgCard(
+                    key: ValueKey(item['id']),
+                    padding: EdgeInsets.zero,
+                    child: ListTile(
+                      onTap: () =>
+                          context.push('/action/complaint?id=${item['id']}'),
+                      title: Text(
+                        '${item['title'] ?? item['description'] ?? 'Complaint'}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        [
+                          item['status'],
+                          item['urgency'],
+                        ].whereType<String>().map(_roomLabel).join(' · '),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                    ),
+                  );
+                },
+              ),
+            ),
+            if (ref.read(provider.notifier).hasMore)
+              SliverToBoxAdapter(
+                child: TextButton(
+                  onPressed: () async {
+                    try {
+                      await ref.read(provider.notifier).loadMore();
+                    } catch (error) {
+                      if (context.mounted) showError(context, error);
+                    }
+                  },
+                  child: const Text('Load more complaints'),
+                ),
+              ),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 20)),
+        ],
+      ),
+    );
+  }
+}
+
+String _roomLabel(String word) => word
+    .split('_')
+    .map(
+      (part) => part.isEmpty
+          ? part
+          : '${part[0].toUpperCase()}${part.substring(1).toLowerCase()}',
+    )
+    .join(' ');
 
 class RoomDashboardCard extends ConsumerStatefulWidget {
   const RoomDashboardCard({super.key, required this.room});
@@ -340,28 +402,9 @@ class RoomDashboardCard extends ConsumerStatefulWidget {
   ConsumerState<RoomDashboardCard> createState() => _RoomDashboardCardState();
 }
 
-class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
-    with SingleTickerProviderStateMixin {
-  static const actionWidth = 165.0;
-  late final slide = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 180),
-  );
-  void settle(bool reveal) {
-    final target = reveal ? 1.0 : 0.0;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      slide.value = target;
-    } else {
-      slide.animateTo(target, curve: Curves.easeOutCubic);
-    }
-  }
+enum _RoomAction { addTenant, edit, rent, publish, delete }
 
-  @override
-  void dispose() {
-    slide.dispose();
-    super.dispose();
-  }
-
+class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
   bool busy = false;
 
   Future<void> action({
@@ -369,6 +412,8 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
     bool? disabled,
     bool? published,
   }) async {
+    if (busy) return;
+    setState(() => busy = true);
     if (delete) {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -392,16 +437,18 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
           ],
         ),
       );
-      if (confirmed != true || !mounted) return;
+      if (!mounted) return;
+      if (confirmed != true) {
+        setState(() => busy = false);
+        return;
+      }
     }
 
-    setState(() => busy = true);
     final room = widget.room;
     final path = '/rooms/${room.id}';
     final container = ProviderScope.containerOf(context);
     final repository = container.read(operationsViewModelProvider);
     final propertyId = container.read(selectedPropertyProvider);
-    settle(false);
     try {
       if (delete) {
         await repository.delete(path);
@@ -428,234 +475,228 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard>
     }
   }
 
+  void _run(_RoomAction item) {
+    final room = widget.room;
+    switch (item) {
+      case _RoomAction.addTenant:
+        context.push('/tenants/new?roomId=${room.id}');
+      case _RoomAction.edit:
+        context.push('/rooms/${room.id}/edit');
+      case _RoomAction.rent:
+        action(disabled: !room.isDisabledForRent);
+      case _RoomAction.publish:
+        action(published: !room.isPublished);
+      case _RoomAction.delete:
+        action(delete: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final room = widget.room;
-    final vacant = room.beds.where(room.canAssignBed).length;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = PgTheme.cardBg(context);
-    final secondaryBg = PgTheme.secondaryBg(context);
-    final headerBg = PgTheme.subtleHeaderBg(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final availableBeds = room.beds.where(room.canAssignBed).length;
+    final floor = room.floor.trim();
+    final location = [
+      if (floor.isNotEmpty)
+        if (floor == '0')
+          'Ground floor'
+        else if (int.tryParse(floor) != null)
+          'Floor $floor'
+        else
+          floor,
+      if (room.unitType.toLowerCase() != 'room') room.unitType,
+    ].join(' · ');
+    final (availability, availabilityIcon) = switch (room.status) {
+      'UNDER_MAINTENANCE' => ('Under maintenance', Icons.build_outlined),
+      'ARCHIVED' => ('Archived', Icons.archive_outlined),
+      _ when room.isDisabledForRent => ('Rent disabled', Icons.block),
+      _ when room.beds.isEmpty => ('No beds configured', Icons.bed_outlined),
+      _ when availableBeds == 0 => ('No beds available', Icons.bed_outlined),
+      _ => (
+        '$availableBeds of ${room.beds.length} ${room.beds.length == 1 ? 'bed' : 'beds'} available',
+        Icons.check_circle_outline,
+      ),
+    };
+    final availabilityFg = availableBeds > 0
+        ? PgTheme.availableBedFg(context)
+        : scheme.onSurfaceVariant;
+    final availabilityBg = availableBeds > 0
+        ? PgTheme.availableBedBg(context)
+        : scheme.surfaceContainerHigh;
+    final actions = {
+      _RoomAction.addTenant: (Icons.person_add_alt_1_outlined, 'Add tenant'),
+      _RoomAction.edit: (Icons.edit_outlined, 'Edit Room'),
+      _RoomAction.rent: (
+        Icons.bed_outlined,
+        room.isDisabledForRent ? 'Enable for Rent' : 'Disable for Rent',
+      ),
+      _RoomAction.publish: (
+        room.isPublished ? Icons.visibility_off_outlined : Icons.publish,
+        room.isPublished ? 'Unpublish' : 'Publish',
+      ),
+      _RoomAction.delete: (Icons.delete_outline, 'Delete Room'),
+    };
+    final placeholder = ColoredBox(
+      color: scheme.primaryContainer,
+      child: Icon(
+        Icons.bed_outlined,
+        color: scheme.onPrimaryContainer,
+        size: 26,
+      ),
+    );
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: scheme.outlineVariant),
+    );
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Container(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                width: actionWidth,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => context.push('/rooms/${room.id}/edit'),
-                      child: const Text('Edit Room'),
+    return Material(
+      color: PgTheme.cardBg(context),
+      shape: shape,
+      child: InkWell(
+        customBorder: shape,
+        onTap: () => showRoomDetailsSheet(context, room.id),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox.square(
+                      dimension: 60,
+                      child: room.images.isEmpty
+                          ? placeholder
+                          : Image.network(
+                              room.images.first,
+                              cacheWidth:
+                                  (60 * MediaQuery.devicePixelRatioOf(context))
+                                      .round(),
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => placeholder,
+                            ),
                     ),
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => action(disabled: !room.isDisabledForRent),
-                      child: Text(
-                        room.isDisabledForRent
-                            ? 'Enable for Rent'
-                            : 'Disable for Rent',
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => action(published: !room.isPublished),
-                      child: Text(room.isPublished ? 'Unpublish' : 'Publish'),
-                    ),
-                    TextButton(
-                      onPressed: busy ? null : () => action(delete: true),
-                      child: Text(
-                        'Delete Room',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          room.roomNumber,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            _roomLabel(room.sharingType),
+                            if (location.isNotEmpty) location,
+                          ].join(' · '),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  PopupMenuButton<_RoomAction>(
+                    tooltip: 'Room actions',
+                    enabled: !busy,
+                    onSelected: _run,
+                    itemBuilder: (_) => [
+                      for (final item in actions.entries)
+                        PopupMenuItem(
+                          value: item.key,
+                          enabled:
+                              item.key != _RoomAction.addTenant ||
+                              room.canAssignTenant,
+                          child: Row(
+                            children: [
+                              Icon(
+                                item.value.$1,
+                                size: 20,
+                                color: item.key == _RoomAction.delete
+                                    ? scheme.error
+                                    : null,
+                              ),
+                              const SizedBox(width: 12),
+                              Flexible(
+                                child: Text(
+                                  item.value.$2,
+                                  style: item.key == _RoomAction.delete
+                                      ? TextStyle(color: scheme.error)
+                                      : null,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
-            ),
-          ),
-          AnimatedBuilder(
-            animation: slide,
-            builder: (context, child) => Transform.translate(
-              offset: Offset(-actionWidth * slide.value, 0),
-              child: child,
-            ),
-            child: GestureDetector(
-              onHorizontalDragStart: (_) => slide.stop(),
-              onHorizontalDragUpdate: (details) {
-                slide.value = (slide.value - details.delta.dx / actionWidth)
-                    .clamp(0.0, 1.0);
-              },
-              onHorizontalDragCancel: () => settle(slide.value >= .5),
-              onHorizontalDragEnd: (details) {
-                final velocity = details.primaryVelocity ?? 0;
-                settle(
-                  velocity.abs() >= 250 ? velocity < 0 : slide.value >= .5,
-                );
-              },
-              child: Material(
-                color: cardBg,
-                child: Column(
-                  children: [
-                    InkWell(
-                      onTap: () => showRoomDetailsSheet(context, room.id),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: SizedBox(
-                                width: 48,
-                                height: 48,
-                                child: room.images.isEmpty
-                                    ? ColoredBox(
-                                        color: headerBg,
-                                        child: Icon(
-                                          Icons.bed_outlined,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .primary,
-                                        ),
-                                      )
-                                    : Image.network(
-                                        room.images.first,
-                                        cacheWidth: 200,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, _, _) => ColoredBox(
-                                          color: headerBg,
-                                          child: Icon(
-                                            Icons.bed_outlined,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primary,
-                                          ),
-                                        ),
-                                      ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    room.roomNumber,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge
-                                        ?.copyWith(fontWeight: FontWeight.bold),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    '${rupees(room.rentAmount)}/bed · ${room.unitType} · ${room.sharingType.replaceAll('_', ' ')}',
-                                    maxLines: 2,
-                                    style: TextStyle(
-                                      color: isDark
-                                          ? Colors.white70
-                                          : const Color(0xff4b5563),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              icon: Icon(
-                                Icons.more_vert,
-                                color: Theme.of(context).colorScheme.primary,
-                              ),
-                              onPressed: () => settle(slide.value < .5),
-                            ),
-                          ],
-                        ),
+              const Divider(height: 24),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      text: rupees(room.rentAmount),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
+                      children: [
+                        TextSpan(
+                          text: ' / bed',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
-                    const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
+                  ),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: availabilityBg,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 5,
+                      ),
+                      child: Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          for (final bed in room.beds.take(5))
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: InkWell(
-                                onTap: () => showRoomDetailsSheet(
-                                  context,
-                                  room.id,
-                                  selectedBedId: bed.id,
-                                ),
-                                child: Container(
-                                  width: 34,
-                                  height: 40,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: room.canAssignBed(bed)
-                                        ? PgTheme.availableBedBg(context)
-                                        : PgTheme.occupiedBedBg(context),
-                                    borderRadius: BorderRadius.circular(5),
-                                  ),
-                                  child: Icon(
-                                    Icons.bed,
-                                    size: 20,
-                                    color: room.canAssignBed(bed)
-                                        ? PgTheme.availableBedFg(context)
-                                        : PgTheme.occupiedBedFg(context),
-                                  ),
-                                ),
-                              ),
+                          Icon(
+                            availabilityIcon,
+                            size: 16,
+                            color: availabilityFg,
+                          ),
+                          Text(
+                            availability,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: availabilityFg,
                             ),
-                          const Spacer(),
-                          IconButton.filled(
-                            tooltip: 'Add tenant',
-                            onPressed: room.canAssignTenant
-                                ? () => context.push(
-                                    '/tenants/new?roomId=${room.id}',
-                                  )
-                                : null,
-                            icon: const Icon(Icons.person_add_alt_1),
                           ),
                         ],
                       ),
                     ),
-                    Container(
-                      color: secondaryBg,
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          Chip(
-                            label: Text(
-                              '$vacant bed${vacant == 1 ? '' : 's'} vacant',
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          if (room.isDisabledForRent)
-                            const Chip(label: Text('Rent disabled')),
-                          const Spacer(),
-                          InkWell(
-                            onTap: () => showRoomDetailsSheet(context, room.id),
-                            child: const Icon(Icons.chevron_right),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

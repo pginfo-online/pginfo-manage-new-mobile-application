@@ -35,6 +35,7 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
 
   int? _listenerId;
   String? _detectedCode;
+  String? _requestedMobile;
   bool _sending = false;
 
   final _form = GlobalKey<FormState>();
@@ -108,22 +109,15 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         _challenge != null &&
         _remaining(_expiresAt) > 0 &&
         _code.text.isEmpty) {
-      _fillCode(code, autoSubmit: true);
+      _fillCode(code);
     }
   }
 
-  void _fillCode(String code, {bool autoSubmit = false}) {
+  void _fillCode(String code) {
     _code.value = TextEditingValue(
       text: code,
       selection: TextSelection.collapsed(offset: code.length),
     );
-    if (autoSubmit && code.length == 4 && !_busy) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_busy && _code.text.length == 4) {
-          unawaited(_verifyCode());
-        }
-      });
-    }
   }
 
   Future<void> _startSmsListener() async {
@@ -208,6 +202,7 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         _phoneHintMessage = 'Enter your mobile number to continue.';
       }
     });
+    if (number != null && _mobile.text == number) _onNumberChanged(number);
   }
 
   Future<void> _requestCode({required bool resend}) async {
@@ -222,12 +217,14 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
       return;
     }
     FocusScope.of(context).unfocus();
+    _requestedMobile = mobile;
 
     await _runRequest(() async {
       _sending = true;
       _detectedCode = null;
       late final OtpChallenge challenge;
       try {
+        _stopSmsListener();
         await _startSmsListener();
         if (!mounted) return;
         challenge = await ref
@@ -241,9 +238,24 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         _stopSmsListener();
         final isUnregistered =
             failure.status == 404 &&
-            (failure.code == 'NOT_FOUND' ||
-                failure.code == 'USER_NOT_FOUND' ||
-                failure.message.toLowerCase().contains('not found'));
+            (failure.code == 'USER_NOT_FOUND' ||
+                RegExp(
+                  r'^(account|user)\b.*not found',
+                  caseSensitive: false,
+                ).hasMatch(failure.message));
+        if (mounted && _register && failure.status == 409) {
+          setState(() {
+            _newMobile = null;
+            _panel = null;
+            _challenge = null;
+            _code.clear();
+            _expiresAt = null;
+            _resendAt = null;
+            _verifyAt = null;
+            _error = 'This number already has an account. Continue to sign in.';
+          });
+          return;
+        }
         if (mounted && !resend && !_register && isUnregistered) {
           setState(() {
             _newMobile = mobile;
@@ -268,7 +280,7 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         _code.clear();
         final detectedCode = _detectedCode;
         if (detectedCode != null && challenge.expiresIn > Duration.zero) {
-          _fillCode(detectedCode, autoSubmit: true);
+          _fillCode(detectedCode);
         }
       });
       _updateCountdown();
@@ -350,8 +362,6 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         if (verifying && stale) _expiresAt = DateTime.now();
         _error = failure.status == 503 || failure.status == 502
             ? 'SMS verification is temporarily unavailable. Please try again.'
-            : failure.status == 404
-            ? 'No account uses this mobile number. Create an account to continue.'
             : failure.message;
       });
       _updateCountdown();
@@ -366,6 +376,19 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
         setState(() => _busy = false);
         widget.onBusyChanged(false);
       }
+    }
+  }
+
+  void _onNumberChanged(String value) {
+    final mobile = normalizeIndianPhone(value);
+    if (mobile != _requestedMobile && _resendAt != null && _challenge == null) {
+      setState(() {
+        _resendAt = null;
+        _error = null;
+      });
+      _updateCountdown();
+    } else if (_newMobile != null || _error != null) {
+      setState(() => _error = null);
     }
   }
 
@@ -396,9 +419,8 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
             children: [
               Text(
                 title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 12),
               Text(
@@ -531,9 +553,7 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: dark
-                              ? PgTheme.darkCard
-                              : Colors.white,
+                          color: dark ? PgTheme.darkCard : Colors.white,
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(
                             color: scheme.outlineVariant.withValues(
@@ -572,14 +592,17 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                                   key: const ValueKey('otp-mobile-field'),
                                   controller: _mobile,
                                   enabled: !_busy,
+                                  onChanged: _onNumberChanged,
                                   autofocus: true,
                                   keyboardType: TextInputType.phone,
                                   autofillHints: const [
                                     AutofillHints.telephoneNumber,
                                   ],
                                   inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(10),
+                                    FilteringTextInputFormatter.allow(
+                                      RegExp(r'[+\d().\s-]'),
+                                    ),
+                                    LengthLimitingTextInputFormatter(32),
                                   ],
                                   cursorColor: scheme.primary,
                                   style: theme.textTheme.titleLarge?.copyWith(
@@ -623,7 +646,10 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                                       tooltip: 'Clear number',
                                       onPressed: _busy
                                           ? null
-                                          : () => _mobile.clear(),
+                                          : () {
+                                              _mobile.clear();
+                                              _onNumberChanged('');
+                                            },
                                       icon: Icon(
                                         Icons.close_rounded,
                                         size: 18,
@@ -720,10 +746,13 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                           final seconds = (expirySeconds % 60)
                               .toString()
                               .padLeft(2, '0');
-                          return Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          return Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
                             children: [
                               Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
                                     expirySeconds > 0
@@ -909,7 +938,8 @@ class PhoneOtpFormState extends ConsumerState<PhoneOtpForm> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     FilledButton(
-                      onPressed: _busy || expirySeconds == 0 || verifySeconds > 0
+                      onPressed:
+                          _busy || expirySeconds == 0 || verifySeconds > 0
                           ? null
                           : _verifyCode,
                       style: FilledButton.styleFrom(
@@ -1124,12 +1154,8 @@ class _OtpPinFieldState extends State<_OtpPinField> {
   void _onTextChanged() {
     final text = widget.controller.text;
     if (text != _lastText) {
-      final prevLen = _lastText.length;
       _lastText = text;
       setState(() {});
-      if (prevLen < 4 && text.length == 4) {
-        widget.onCompleted();
-      }
     }
   }
 
@@ -1169,7 +1195,9 @@ class _OtpPinFieldState extends State<_OtpPinField> {
                                 ? PgTheme.darkSurfaceContainer
                                 : PgTheme.darkCard)
                           : (filled
-                                ? scheme.primaryContainer.withValues(alpha: 0.25)
+                                ? scheme.primaryContainer.withValues(
+                                    alpha: 0.25,
+                                  )
                                 : Colors.white),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
@@ -1226,6 +1254,7 @@ class _OtpPinFieldState extends State<_OtpPinField> {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   filled: false,
+                  labelText: '4-digit code',
                   contentPadding: EdgeInsets.symmetric(vertical: 20),
                 ),
                 inputFormatters: [

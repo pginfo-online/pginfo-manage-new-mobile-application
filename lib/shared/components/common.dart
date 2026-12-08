@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../app/di/providers.dart';
 import '../../core/design_system/theme.dart';
 
 class PgLogo extends StatelessWidget {
@@ -21,86 +20,40 @@ class PgLogo extends StatelessWidget {
   );
 }
 
-class PgHeader extends ConsumerWidget implements PreferredSizeWidget {
+class PgHeader extends StatelessWidget implements PreferredSizeWidget {
   const PgHeader({
     super.key,
-    this.title,
+    required this.title,
     this.actions = const [],
-    this.bottom,
-    this.showProperty = false,
+    this.showLogo = false,
   });
-  final String? title;
+  final String title;
   final List<Widget> actions;
-  final PreferredSizeWidget? bottom;
-  final bool showProperty;
+  final bool showLogo;
 
   @override
-  Size get preferredSize =>
-      Size.fromHeight(62 + (bottom?.preferredSize.height ?? 0));
+  Size get preferredSize => const Size.fromHeight(52);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final propertyHeader = title == null || showProperty;
-    final selected = propertyHeader
-        ? ref.watch(selectedPropertyProvider)
-        : null;
-    final name = selected == null
-        ? null
-        : ref.watch(dashboardPropertyNameProvider(selected)).value;
-    final foreground = theme.brightness == Brightness.dark
-        ? theme.colorScheme.onSurface
-        : Colors.white;
+  Widget build(BuildContext context) {
     return AppBar(
-      toolbarHeight: 62,
+      toolbarHeight: preferredSize.height,
       centerTitle: false,
-      backgroundColor: theme.brightness == Brightness.dark
-          ? PgTheme.darkHeader
-          : PgTheme.brand,
-      foregroundColor: foreground,
+      foregroundColor: Colors.white,
       scrolledUnderElevation: 0,
-      title: propertyHeader
+      flexibleSpace: DecoratedBox(
+        decoration: BoxDecoration(gradient: PgTheme.headerGradient(context)),
+      ),
+      title: showLogo
           ? Row(
               children: [
-                const PgLogo(),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: TextButton(
-                    style: TextButton.styleFrom(foregroundColor: foreground),
-                    onPressed: () => context.push('/properties/select'),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            name ?? 'Select property',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const Icon(Icons.keyboard_arrow_down),
-                      ],
-                    ),
-                  ),
-                ),
+                const PgLogo(size: 30),
+                const SizedBox(width: 10),
+                Flexible(child: Text(title, overflow: TextOverflow.ellipsis)),
               ],
             )
-          : Text(title!),
+          : Text(title),
       actions: actions,
-      bottom: bottom == null
-          ? null
-          : PreferredSize(
-              preferredSize: bottom!.preferredSize,
-              child: TabBarTheme(
-                data: TabBarThemeData(
-                  labelColor: foreground,
-                  unselectedLabelColor: foreground.withValues(alpha: .82),
-                  indicatorColor: foreground,
-                  dividerColor: foreground.withValues(alpha: .18),
-                ),
-                child: bottom!,
-              ),
-            ),
     );
   }
 }
@@ -206,30 +159,79 @@ class PgAddButton extends StatelessWidget {
   }
 }
 
-class SearchField extends StatelessWidget {
+class SearchField extends StatefulWidget {
   const SearchField({
     super.key,
     this.hint = 'Search',
     this.onChanged,
     this.trailing,
     this.autofocus = false,
+    this.maxLength,
   });
   final String hint;
   final ValueChanged<String>? onChanged;
   final Widget? trailing;
   final bool autofocus;
+  final int? maxLength;
+
   @override
-  Widget build(BuildContext context) => TextField(
-    autofocus: autofocus,
-    textInputAction: TextInputAction.search,
-    onTapOutside: (_) => FocusScope.of(context).unfocus(),
-    onChanged: onChanged,
-    decoration: InputDecoration(
-      hintText: hint,
-      prefixIcon: const Icon(Icons.search),
-      suffixIcon: trailing,
-    ),
-  );
+  State<SearchField> createState() => _SearchFieldState();
+}
+
+class _SearchFieldState extends State<SearchField>
+    with AutomaticKeepAliveClientMixin {
+  final _text = TextEditingController();
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return TextField(
+      controller: _text,
+      autofocus: widget.autofocus,
+      inputFormatters: [
+        if (widget.maxLength case final limit?)
+          LengthLimitingTextInputFormatter(limit),
+      ],
+      textInputAction: TextInputAction.search,
+      onTapOutside: (_) => FocusScope.of(context).unfocus(),
+      onChanged: widget.onChanged,
+      decoration: InputDecoration(
+        hintText: widget.hint,
+        prefixIcon: const Icon(Icons.search),
+        suffixIcon: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _text,
+          builder: (context, value, trailing) {
+            if (value.text.isEmpty) return trailing ?? const SizedBox.shrink();
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: () {
+                    _text.clear();
+                    widget.onChanged?.call('');
+                  },
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+                ?trailing,
+              ],
+            );
+          },
+          child: widget.trailing,
+        ),
+        suffixIconConstraints: const BoxConstraints(minHeight: 48),
+      ),
+    );
+  }
 }
 
 class MetricCard extends StatelessWidget {

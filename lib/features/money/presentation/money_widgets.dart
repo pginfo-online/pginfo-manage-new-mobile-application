@@ -132,29 +132,51 @@ class MoneyAsync<T> extends StatelessWidget {
 }
 
 class MoneyStats extends ConsumerWidget {
-  const MoneyStats({super.key, required this.property, required this.labels});
+  const MoneyStats({
+    super.key,
+    required this.property,
+    required this.labels,
+    this.amountColor,
+  });
   final String? property;
   final Map<String, String> labels;
+  final Color? amountColor;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final valueStyle = theme.textTheme.titleMedium;
+    final amountStyle = valueStyle?.copyWith(color: amountColor);
     final query = MoneyQuery('/money/summary', {'propertyId': ?property});
     return MoneyAsync(
       value: ref.watch(moneyObjectProvider(query)),
       compact: true,
       retry: () => ref.invalidate(moneyObjectProvider(query)),
-      builder: (data) => SizedBox(
-        height: 136,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
+      builder: (data) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             for (final entry in labels.entries)
-              SizedBox(
-                width: 178,
-                child: MetricCard(
-                  label: entry.value,
-                  value: entry.key == 'activeExpenseCategories'
-                      ? '${data[entry.key] ?? 0}'
-                      : moneyAmount(moneyInt(data[entry.key])),
+              Container(
+                width: 148,
+                margin: const EdgeInsetsDirectional.only(end: 8),
+                child: PgCard(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.key == 'activeExpenseCategories'
+                            ? '${data[entry.key] ?? 0}'
+                            : moneyAmount(moneyInt(data[entry.key])),
+                        style: entry.key == 'activeExpenseCategories'
+                            ? valueStyle
+                            : amountStyle,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(entry.value, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
                 ),
               ),
           ],
@@ -183,10 +205,11 @@ class MoneyList extends ConsumerWidget {
       onRefresh: () async {
         ref.invalidate(moneyObjectProvider);
         ref.invalidate(moneyFeedProvider(query));
-        await ref.read(moneyFeedProvider(query).future);
+        await ref.read(moneyFeedProvider(query).future).then<void>((_) {});
       },
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -219,7 +242,13 @@ class MoneyList extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 sliver: SliverList.builder(
                   itemCount: page.items.length,
-                  itemBuilder: (context, index) => item(page.items[index]),
+                  itemBuilder: (context, index) {
+                    final row = page.items[index];
+                    return KeyedSubtree(
+                      key: ValueKey(row['id']),
+                      child: item(row),
+                    );
+                  },
                 ),
               ),
               SliverToBoxAdapter(
@@ -320,9 +349,11 @@ class MoneyFilterScreen extends StatefulWidget {
     this.dues = false,
     this.packages = false,
     this.expense = false,
+    this.collection = false,
+    this.report = false,
   });
   final Map<String, String> values;
-  final bool dues, packages, expense;
+  final bool dues, packages, expense, collection, report;
   @override
   State<MoneyFilterScreen> createState() => _MoneyFilterState();
 }
@@ -332,7 +363,10 @@ class _MoneyFilterState extends State<MoneyFilterScreen> {
       ? {'sort': 'DATE_ASC', 'date': 'ALL', 'defaulter': 'ALL', 'type': ''}
       : widget.packages
       ? {'active': 'ACTIVE'}
-      : {widget.expense ? 'paymentMode' : 'mode': ''};
+      : {
+          widget.expense ? 'paymentMode' : 'mode': '',
+          if (widget.collection) 'status': 'CONFIRMED',
+        };
   late Map<String, String> values = {...defaults, ...widget.values};
   Widget section(String title, String key, Map<String, String> options) =>
       Column(
@@ -357,10 +391,11 @@ class _MoneyFilterState extends State<MoneyFilterScreen> {
       );
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Filter'),
+    appBar: PgHeader(
+      title: widget.report ? 'Filter reports' : 'Filter',
       actions: [
         TextButton(
+          style: TextButton.styleFrom(foregroundColor: Colors.white),
           onPressed: () => setState(() => values = {...defaults}),
           child: const Text('Reset'),
         ),
@@ -406,6 +441,16 @@ class _MoneyFilterState extends State<MoneyFilterScreen> {
             'DISABLED': 'Disabled',
           })
         else ...[
+          if (widget.collection)
+            section('Status', 'status', {
+              'CONFIRMED': 'Confirmed',
+              'PENDING': 'Pending',
+              'DISPUTED': 'Disputed',
+              'FAILED': 'Failed',
+              'REFUNDED': 'Refunded',
+              'EXPIRED': 'Expired',
+              '': 'All',
+            }),
           section('Payment mode', widget.expense ? 'paymentMode' : 'mode', {
             '': 'All',
             for (final mode in paymentModes) mode: mode.replaceAll('_', ' '),
@@ -425,7 +470,7 @@ class _MoneyFilterState extends State<MoneyFilterScreen> {
                   firstDate: DateTime(2020),
                   lastDate: DateTime(2100),
                 );
-                if (date != null) {
+                if (date != null && mounted) {
                   setState(
                     () => values[key] = date.toIso8601String().substring(0, 10),
                   );
@@ -449,7 +494,11 @@ class _MoneyFilterState extends State<MoneyFilterScreen> {
             Navigator.pop(
               context,
               Map<String, String>.fromEntries(
-                values.entries.where((e) => e.value.isNotEmpty),
+                values.entries.where(
+                  (e) =>
+                      e.value != defaults[e.key] &&
+                      (e.value.isNotEmpty || e.key == 'status'),
+                ),
               ),
             );
           },
@@ -461,4 +510,7 @@ class _MoneyFilterState extends State<MoneyFilterScreen> {
 }
 
 Future<void> openMoneyScreen(BuildContext context, Widget screen) =>
-    Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => screen));
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push<void>(MaterialPageRoute(builder: (_) => screen));

@@ -24,7 +24,7 @@ class _PropertyState extends ConsumerState<PropertyScreen> {
     final roomValue = ref.watch(roomsProvider);
     final filters = ref.watch(roomFilterProvider);
     return Scaffold(
-      appBar: const PgHeader(),
+      appBar: const PgHeader(title: 'Rooms', showLogo: true),
       floatingActionButton: propertyId == null
           ? null
           : FloatingActionButton(
@@ -34,8 +34,8 @@ class _PropertyState extends ConsumerState<PropertyScreen> {
       body: propertyId == null
           ? Center(
               child: FilledButton(
-                onPressed: () => context.push('/properties/select'),
-                child: const Text('Select a property'),
+                onPressed: () => context.go('/home'),
+                child: const Text('Go to Home to select a property'),
               ),
             )
           : RefreshIndicator(
@@ -520,11 +520,21 @@ class _PropertyFormState extends ConsumerState<PropertyFormScreen> {
       final property = await ref
           .read(operationsViewModelProvider)
           .createProperty(body);
-      await ref.read(selectedPropertyProvider.notifier).select(property.id);
+      if (!mounted) return;
       ref.invalidate(propertiesProvider);
       ref.invalidate(propertyPickerProvider);
       ref.invalidate(roomsProvider);
       ref.invalidate(dashboardProvider);
+      try {
+        await ref.read(selectedPropertyProvider.notifier).select(property.id);
+      } catch (_) {
+        if (!mounted) return;
+        context.go('/home');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Property added. Select it from Home.')),
+        );
+        return;
+      }
       if (mounted) context.go('/property');
     } catch (e) {
       if (mounted) showError(context, e);
@@ -597,7 +607,8 @@ class _PropertyFormState extends ConsumerState<PropertyFormScreen> {
                   final region = locations.keys
                       .where(
                         (key) =>
-                            key.toLowerCase() == state.text.trim().toLowerCase(),
+                            key.toLowerCase() ==
+                            state.text.trim().toLowerCase(),
                       )
                       .firstOrNull;
                   return Column(
@@ -767,11 +778,19 @@ class RoomFilterScreen extends ConsumerStatefulWidget {
 class _RoomFilterState extends ConsumerState<RoomFilterScreen> {
   String search = '';
   late final Set<String> selected;
+  late final TextEditingController floor;
 
   @override
   void initState() {
     super.initState();
     selected = {...ref.read(roomFilterProvider)};
+    floor = TextEditingController(text: ref.read(roomFloorProvider));
+  }
+
+  @override
+  void dispose() {
+    floor.dispose();
+    super.dispose();
   }
 
   void toggle(String option) {
@@ -779,6 +798,8 @@ class _RoomFilterState extends ConsumerState<RoomFilterScreen> {
       if (selected.remove(option)) return;
       if (option == 'VACANT_BEDS') selected.remove('NO_VACANCY');
       if (option == 'NO_VACANCY') selected.remove('VACANT_BEDS');
+      if (option == 'PUBLISHED') selected.remove('UNPUBLISHED');
+      if (option == 'UNPUBLISHED') selected.remove('PUBLISHED');
       selected.add(option);
     });
   }
@@ -799,6 +820,17 @@ class _RoomFilterState extends ConsumerState<RoomFilterScreen> {
           Expanded(
             child: ListView(
               children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: TextField(
+                    controller: floor,
+                    maxLength: 30,
+                    decoration: const InputDecoration(
+                      labelText: 'Floor',
+                      hintText: '0 for ground, or Basement',
+                    ),
+                  ),
+                ),
                 for (final entry in roomFilterGroups.entries) ...[
                   Padding(
                     padding: const EdgeInsets.all(16),
@@ -825,7 +857,10 @@ class _RoomFilterState extends ConsumerState<RoomFilterScreen> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => setState(selected.clear),
+                      onPressed: () => setState(() {
+                        selected.clear();
+                        floor.clear();
+                      }),
                       child: const Text('Clear all'),
                     ),
                   ),
@@ -834,6 +869,10 @@ class _RoomFilterState extends ConsumerState<RoomFilterScreen> {
                     child: FilledButton(
                       onPressed: () {
                         ref.read(roomFilterProvider.notifier).set(selected);
+                        final value = floor.text.trim();
+                        ref
+                            .read(roomFloorProvider.notifier)
+                            .set(value.isEmpty ? null : value);
                         context.pop();
                       },
                       child: const Text('Apply'),

@@ -7,43 +7,48 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/di/providers.dart';
 import '../../../shared/components/common.dart';
+import '../../../shared/components/tab_scaffold.dart';
 import '../../../shared/models/models.dart';
 import '../../tenants/presentation/tenant_actions.dart';
 import '../../tenants/presentation/tenant_skeleton.dart';
 
-class PeopleScreen extends ConsumerStatefulWidget {
+class PeopleScreen extends StatelessWidget {
   const PeopleScreen({super.key});
+
   @override
-  ConsumerState<PeopleScreen> createState() => _PeopleState();
+  Widget build(BuildContext context) => const PgTabScaffold(
+    title: 'People',
+    labels: ['Tenants', 'Teams', 'Leads'],
+    children: [_TenantsTab(), _TeamTab(), _LeadsTab()],
+  );
 }
 
-class _PeopleState extends ConsumerState<PeopleScreen>
-    with SingleTickerProviderStateMixin {
-  late final tabs = TabController(length: 3, vsync: this);
-  @override
-  void dispose() {
-    tabs.dispose();
-    super.dispose();
-  }
+const _tenantStatuses = {
+  'ACTIVE': 'Active',
+  'NOTICE_PERIOD': 'On notice',
+  'PENDING_MOVE_IN': 'Pending move-in',
+  'MOVED_OUT': 'Moved out',
+};
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: PgHeader(
-      showProperty: true,
-      bottom: TabBar(
-        controller: tabs,
-        tabs: const [
-          Tab(text: 'Tenants'),
-          Tab(text: 'Teams'),
-          Tab(text: 'Leads'),
-        ],
-      ),
-    ),
-    body: TabBarView(
-      controller: tabs,
-      children: const [_TenantsTab(), _TeamTab(), _LeadsTab()],
-    ),
-  );
+const _leadStatuses = {
+  'NEW': 'New',
+  'CONTACTED': 'Contacted',
+  'VISITED': 'Visited',
+  'TOKEN_PAID': 'Token paid',
+  'CONVERTED': 'Converted',
+  'LOST': 'Lost',
+};
+
+Future<void> _loadNext(
+  BuildContext context,
+  WidgetRef ref,
+  PagedQuery query,
+) async {
+  try {
+    await ref.read(pagedListProvider(query).notifier).loadMore();
+  } catch (error) {
+    if (context.mounted) showError(context, error);
+  }
 }
 
 class _TenantsTab extends ConsumerStatefulWidget {
@@ -57,7 +62,7 @@ class _TenantsState extends ConsumerState<_TenantsTab>
   @override
   bool get wantKeepAlive => true;
   String search = '';
-  String? status;
+  Map<String, String> filters = {};
   Timer? debounce;
   bool selecting = false, busy = false;
   final selected = <String>{};
@@ -166,6 +171,22 @@ class _TenantsState extends ConsumerState<_TenantsTab>
     }
   }
 
+  Future<void> filter() async {
+    final values = await openPgFilters(
+      context,
+      title: 'Filter tenants',
+      values: filters,
+      groups: const {
+        'status': (title: 'Tenancy status', options: _tenantStatuses),
+        'kycStatus': (
+          title: 'KYC documents',
+          options: {'UPLOADED': 'Uploaded', 'PENDING': 'Pending'},
+        ),
+      },
+    );
+    if (mounted && values != null) setState(() => filters = values);
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -180,9 +201,13 @@ class _TenantsState extends ConsumerState<_TenantsTab>
       path: '/residents',
       propertyId: propertyId,
       search: search,
-      status: status,
+      status: filters['status'],
+      filterName: 'kycStatus',
+      filterValue: filters['kycStatus'],
     );
     final provider = pagedListProvider(query);
+    final state = ref.watch(provider);
+    final items = state.value;
     return Scaffold(
       floatingActionButton: selecting
           ? null
@@ -190,106 +215,96 @@ class _TenantsState extends ConsumerState<_TenantsTab>
               label: 'Add tenant',
               onPressed: () => context.push('/tenants/new'),
             ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SearchField(
-                    hint: 'Search tenants',
-                    onChanged: (value) {
-                      debounce?.cancel();
-                      debounce = Timer(const Duration(milliseconds: 300), () {
-                        if (mounted) setState(() => search = value.trim());
-                      });
-                    },
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Filter tenants',
-                  icon: Icon(
-                    status == null ? Icons.filter_list : Icons.filter_alt,
-                  ),
-                  onSelected: (value) =>
-                      setState(() => status = value.isEmpty ? null : value),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: '', child: Text('All tenants')),
-                    PopupMenuItem(value: 'ACTIVE', child: Text('Active')),
-                    PopupMenuItem(
-                      value: 'NOTICE_PERIOD',
-                      child: Text('On notice'),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await ref.refresh(provider.future).then<void>((_) {});
+        },
+        child: CustomScrollView(
+          key: PageStorageKey(('tenants', propertyId)),
+          physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              sliver: SliverToBoxAdapter(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SearchField(
+                        hint: 'Search tenants',
+                        maxLength: 120,
+                        trailing: PgFilterButton(
+                          label: 'Filter tenants',
+                          active: filters.isNotEmpty,
+                          onPressed: filter,
+                        ),
+                        onChanged: (value) {
+                          debounce?.cancel();
+                          debounce = Timer(
+                            const Duration(milliseconds: 300),
+                            () {
+                              if (mounted) {
+                                setState(() => search = value.trim());
+                              }
+                            },
+                          );
+                        },
+                      ),
                     ),
-                    PopupMenuItem(
-                      value: 'PENDING_MOVE_IN',
-                      child: Text('Pending move-in'),
+                    IconButton(
+                      tooltip: 'More actions',
+                      onPressed: busy ? null : more,
+                      icon: const Icon(Icons.more_vert),
                     ),
-                    PopupMenuItem(value: 'MOVED_OUT', child: Text('Moved out')),
                   ],
                 ),
-                IconButton(
-                  tooltip: 'More actions',
-                  onPressed: busy ? null : more,
-                  icon: const Icon(Icons.more_vert),
+              ),
+            ),
+            if (selecting)
+              SliverToBoxAdapter(
+                child: ListTile(
+                  title: Text('${selected.length} selected'),
+                  leading: IconButton(
+                    tooltip: 'Cancel selection',
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            selected.clear();
+                            selecting = false;
+                          }),
+                    icon: const Icon(Icons.close),
+                  ),
+                  trailing: FilledButton(
+                    onPressed: busy || selected.isEmpty ? null : bulkMoveOut,
+                    child: Text(busy ? 'Saving…' : 'Continue'),
+                  ),
                 ),
-              ],
-            ),
-          ),
-          if (selecting)
-            ListTile(
-              title: Text('${selected.length} selected'),
-              leading: IconButton(
-                tooltip: 'Cancel selection',
-                onPressed: busy
-                    ? null
-                    : () => setState(() {
-                        selected.clear();
-                        selecting = false;
-                      }),
-                icon: const Icon(Icons.close),
               ),
-              trailing: FilledButton(
-                onPressed: busy || selected.isEmpty ? null : bulkMoveOut,
-                child: Text(busy ? 'Saving…' : 'Continue'),
-              ),
-            ),
-          Expanded(
-            child: PgAsync(
-              value: ref.watch(provider),
-              placeholder: const SingleChildScrollView(
-                child: TenantSkeleton(TenantPlaceholder.cards),
-              ),
-              retry: () => ref.invalidate(provider),
-              data: (items) => RefreshIndicator(
-                onRefresh: () => ref.refresh(provider.future),
-                child: ListView.builder(
-                  key: PageStorageKey(query),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
-                  itemCount: items.length + 1,
+            if (items == null)
+              SliverPadding(
+                padding: const EdgeInsets.all(16),
+                sliver: SliverToBoxAdapter(
+                  child: PgAsync(
+                    value: state,
+                    placeholder: const TenantSkeleton(TenantPlaceholder.cards),
+                    retry: () => ref.invalidate(provider),
+                    data: (_) => const SizedBox.shrink(),
+                  ),
+                ),
+              )
+            else if (items.isEmpty)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: Text('No tenants found')),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList.builder(
+                  itemCount: items.length,
                   itemBuilder: (context, index) {
-                    if (index == items.length) {
-                      if (items.isEmpty) {
-                        return const Padding(
-                          padding: EdgeInsets.all(32),
-                          child: Center(child: Text('No tenants found')),
-                        );
-                      }
-                      if (!ref.read(provider.notifier).hasMore) {
-                        return const SizedBox.shrink();
-                      }
-                      return TextButton(
-                        onPressed: () async {
-                          try {
-                            await ref.read(provider.notifier).loadMore();
-                          } catch (error) {
-                            if (context.mounted) showError(context, error);
-                          }
-                        },
-                        child: const Text('Load more tenants'),
-                      );
-                    }
                     final person = Resident.fromJson(items[index]);
                     if (!selecting) {
                       return _TenantCard(person, key: ValueKey(person.id));
@@ -323,9 +338,16 @@ class _TenantsState extends ConsumerState<_TenantsTab>
                   },
                 ),
               ),
-            ),
-          ),
-        ],
+            if (items != null && ref.read(provider.notifier).hasMore)
+              SliverToBoxAdapter(
+                child: TextButton(
+                  onPressed: () => _loadNext(context, ref, query),
+                  child: const Text('Load more tenants'),
+                ),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 88)),
+          ],
+        ),
       ),
     );
   }
@@ -423,7 +445,7 @@ class _LeadsState extends ConsumerState<_LeadsTab>
   @override
   bool get wantKeepAlive => true;
   String search = '';
-  String status = 'All';
+  String? status;
   Timer? debounce;
   @override
   void dispose() {
@@ -439,97 +461,137 @@ class _LeadsState extends ConsumerState<_LeadsTab>
       path: '/leads',
       propertyId: property,
       search: search,
-      status: status == 'All' ? null : status,
+      status: status,
     );
+    final provider = pagedListProvider(query);
+    final state = ref.watch(provider);
+    final items = state.value;
     return Scaffold(
       floatingActionButton: PgAddButton(
         label: 'Add lead',
         onPressed: () => context.push('/action/lead'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-        children: [
-          SearchField(
-            hint: 'Search leads',
-            onChanged: (v) {
-              debounce?.cancel();
-              debounce = Timer(
-                const Duration(milliseconds: 350),
-                () => mounted ? setState(() => search = v) : null,
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children:
-                ['All', 'NEW', 'CONTACTED', 'VISITED', 'CONVERTED', 'LOST']
-                    .map(
-                      (value) => ChoiceChip(
-                        label: Text(value),
-                        selected: status == value,
-                        onSelected: (_) => setState(() => status = value),
-                      ),
-                    )
-                    .toList(),
-          ),
-          const SizedBox(height: 8),
-          PgAsync(
-            value: ref.watch(leadStatsProvider),
-            placeholder: const TenantSkeleton(TenantPlaceholder.fields),
-            retry: () => ref.invalidate(leadStatsProvider),
-            data: (stats) {
-              final byStatus = stats['byStatus'] as Map? ?? const {};
-              return GridView.count(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisCount: 2,
-                childAspectRatio: 1.6,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(leadStatsProvider);
+          await ref.refresh(provider.future).then<void>((_) {});
+        },
+        child: CustomScrollView(
+          key: const PageStorageKey('people-leads'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              sliver: SliverList.list(
                 children: [
-                  MetricCard(label: 'Total leads', value: '${stats['total']}'),
-                  MetricCard(
-                    label: 'New leads',
-                    value: '${byStatus['NEW'] ?? 0}',
-                  ),
-                  MetricCard(
-                    label: 'Visited',
-                    value: '${byStatus['VISITED'] ?? 0}',
-                  ),
-                  MetricCard(
-                    label: 'Conversion',
-                    value: '${stats['conversionRate']}%',
-                  ),
-                ],
-              );
-            },
-          ),
-          PgAsync(
-            value: ref.watch(pagedListProvider(query)),
-            placeholder: const TenantSkeleton(TenantPlaceholder.cards),
-            retry: () => ref.invalidate(pagedListProvider(query)),
-            data: (items) => Column(
-              children: [
-                if (items.isEmpty)
-                  const ListTile(title: Text('No leads found')),
-                for (final lead in items)
-                  PgCard(
-                    child: ListTile(
-                      title: Text('${lead['name']}'),
-                      subtitle: Text('${lead['mobile']} • ${lead['status']}'),
-                      onTap: () =>
-                          context.push('/action/lead?id=${lead['id']}'),
+                  SearchField(
+                    hint: 'Search leads',
+                    onChanged: (value) {
+                      debounce?.cancel();
+                      debounce = Timer(const Duration(milliseconds: 300), () {
+                        if (mounted) setState(() => search = value.trim());
+                      });
+                    },
+                    trailing: PgFilterButton(
+                      label: 'Filter leads',
+                      active: status != null,
+                      onPressed: () async {
+                        final values = await openPgFilters(
+                          context,
+                          title: 'Filter leads',
+                          values: {'status': ?status},
+                          groups: const {
+                            'status': (
+                              title: 'Lead status',
+                              options: _leadStatuses,
+                            ),
+                          },
+                        );
+                        if (mounted && values != null) {
+                          setState(() => status = values['status']);
+                        }
+                      },
                     ),
                   ),
-                if (ref.read(pagedListProvider(query).notifier).hasMore)
-                  TextButton(
-                    onPressed: () =>
-                        ref.read(pagedListProvider(query).notifier).loadMore(),
-                    child: const Text('Load more leads'),
+                  const SizedBox(height: 8),
+                  PgAsync(
+                    value: ref.watch(leadStatsProvider),
+                    placeholder: const PgSkeleton(height: 60),
+                    retry: () => ref.invalidate(leadStatsProvider),
+                    data: (stats) {
+                      final byStatus = stats['byStatus'] as Map? ?? const {};
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Chip(label: Text('${stats['total'] ?? 0} total')),
+                          Chip(label: Text('${byStatus['NEW'] ?? 0} new')),
+                          Chip(
+                            label: Text('${byStatus['VISITED'] ?? 0} visited'),
+                          ),
+                          Chip(
+                            label: Text(
+                              '${stats['conversionRate'] ?? 0}% conversion',
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+            if (items == null)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverToBoxAdapter(
+                  child: PgAsync(
+                    value: state,
+                    placeholder: const TenantSkeleton(TenantPlaceholder.cards),
+                    retry: () => ref.invalidate(provider),
+                    data: (_) => const SizedBox.shrink(),
+                  ),
+                ),
+              )
+            else if (items.isEmpty)
+              const SliverToBoxAdapter(
+                child: ListTile(title: Text('No leads found')),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList.builder(
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final lead = items[index];
+                    return PgCard(
+                      key: ValueKey(lead['id']),
+                      padding: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: const Icon(Icons.person_outline),
+                        title: Text('${lead['name']}'),
+                        subtitle: Text(
+                          '${lead['mobile']} · ${_leadStatuses[lead['status']] ?? lead['status']}',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () =>
+                            context.push('/action/lead?id=${lead['id']}'),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            if (items != null && ref.read(provider.notifier).hasMore)
+              SliverToBoxAdapter(
+                child: TextButton(
+                  onPressed: () => _loadNext(context, ref, query),
+                  child: const Text('Load more leads'),
+                ),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 88)),
+          ],
+        ),
       ),
     );
   }
@@ -546,11 +608,41 @@ class _TeamState extends ConsumerState<_TeamTab>
   @override
   bool get wantKeepAlive => true;
   String search = '';
+  Map<String, String> filters = {};
   Timer? debounce;
   @override
   void dispose() {
     debounce?.cancel();
     super.dispose();
+  }
+
+  Future<void> filter() async {
+    final values = await openPgFilters(
+      context,
+      title: 'Filter teams',
+      values: filters,
+      groups: const {
+        'role': (
+          title: 'Organization role',
+          options: {
+            'OWNER': 'Owner',
+            'ADMIN': 'Admin',
+            'MANAGER': 'Manager',
+            'STAFF': 'Staff',
+            'VIEWER': 'Viewer',
+          },
+        ),
+        'status': (
+          title: 'Property staff status',
+          options: {
+            'ACTIVE': 'Active',
+            'INACTIVE': 'Inactive',
+            'TERMINATED': 'Terminated',
+          },
+        ),
+      },
+    );
+    if (mounted && values != null) setState(() => filters = values);
   }
 
   @override
@@ -565,168 +657,203 @@ class _TeamState extends ConsumerState<_TeamTab>
       path: '/staff',
       propertyId: ref.watch(selectedPropertyProvider),
       search: search,
+      status: filters['status'],
     );
     return Scaffold(
       floatingActionButton: PgAddButton(
         label: 'Add member',
         onPressed: () => context.push('/action/team'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-        children: [
-          SearchField(
-            hint: 'Search team',
-            onChanged: (value) {
-              debounce?.cancel();
-              debounce = Timer(
-                const Duration(milliseconds: 350),
-                () => mounted ? setState(() => search = value) : null,
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Organization access',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          if (orgId == null)
-            const ListTile(title: Text('No organization selected'))
-          else
-            PgAsync(
-              value: ref.watch(membersProvider(orgId)),
-              placeholder: const TenantSkeleton(TenantPlaceholder.cards),
-              retry: () => ref.invalidate(membersProvider(orgId)),
-              data: (members) => Column(
-                children: [
-                  for (final member in members.where((member) {
-                    final user = member['user'] as Map?;
-                    return [
-                          user?['firstName'],
-                          user?['lastName'],
-                          user?['email'],
-                          user?['mobile'],
-                          member['role'],
-                        ]
-                        .whereType<String>()
-                        .join(' ')
-                        .toLowerCase()
-                        .contains(search.trim().toLowerCase());
-                  }))
-                    PgCard(
-                      child: ListTile(
-                        title: Text(
-                          '${(member['user'] as Map?)?['firstName'] ?? ''} ${(member['user'] as Map?)?['lastName'] ?? ''}',
-                        ),
-                        subtitle: Text(
-                          '${(member['user'] as Map?)?['mobile'] ?? (member['user'] as Map?)?['email'] ?? ''}',
-                        ),
-                        trailing: PopupMenuButton<String>(
-                          tooltip: 'Change access',
-                          initialValue: member['role'] as String?,
-                          onSelected: (role) async {
-                            try {
-                              if (role == 'REMOVE') {
-                                final confirmed = await showDialog<bool>(
-                                  context: context,
-                                  builder: (context) => AlertDialog(
-                                    title: const Text('Remove team member?'),
-                                    content: const Text(
-                                      'Their organization access will be revoked immediately.',
+      body: RefreshIndicator(
+        onRefresh: () async {
+          if (orgId != null) ref.invalidate(membersProvider(orgId));
+          await ref
+              .refresh(pagedListProvider(staffQuery).future)
+              .then<void>((_) {});
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+          children: [
+            SearchField(
+              hint: 'Search team',
+              trailing: PgFilterButton(
+                label: 'Filter teams',
+                active: filters.isNotEmpty,
+                onPressed: filter,
+              ),
+              onChanged: (value) {
+                debounce?.cancel();
+                debounce = Timer(
+                  const Duration(milliseconds: 350),
+                  () => mounted ? setState(() => search = value) : null,
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Organization access',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            if (orgId == null)
+              const ListTile(title: Text('No organization selected'))
+            else
+              PgAsync(
+                value: ref.watch(membersProvider(orgId)),
+                placeholder: const TenantSkeleton(TenantPlaceholder.cards),
+                retry: () => ref.invalidate(membersProvider(orgId)),
+                data: (members) => Column(
+                  children: [
+                    for (final member in members.where((member) {
+                      final role = filters['role'];
+                      if (role != null && member['role'] != role) return false;
+                      final user = member['user'] as Map?;
+                      return [
+                            user?['firstName'],
+                            user?['lastName'],
+                            user?['email'],
+                            user?['mobile'],
+                            member['role'],
+                          ]
+                          .whereType<String>()
+                          .join(' ')
+                          .toLowerCase()
+                          .contains(search.trim().toLowerCase());
+                    }))
+                      PgCard(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.admin_panel_settings_outlined,
+                          ),
+                          title: Text(
+                            '${(member['user'] as Map?)?['firstName'] ?? ''} ${(member['user'] as Map?)?['lastName'] ?? ''}',
+                          ),
+                          subtitle: Text(
+                            '${(member['user'] as Map?)?['mobile'] ?? (member['user'] as Map?)?['email'] ?? ''}',
+                          ),
+                          trailing: PopupMenuButton<String>(
+                            tooltip: 'Change access',
+                            initialValue: member['role'] as String?,
+                            onSelected: (role) async {
+                              try {
+                                if (role == 'REMOVE') {
+                                  final confirmed = await showDialog<bool>(
+                                    context: context,
+                                    builder: (context) => AlertDialog(
+                                      title: const Text('Remove team member?'),
+                                      content: const Text(
+                                        'Their organization access will be revoked immediately.',
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () => context.pop(false),
+                                          child: const Text('Cancel'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () => context.pop(true),
+                                          child: const Text('Remove'),
+                                        ),
+                                      ],
                                     ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () => context.pop(false),
-                                        child: const Text('Cancel'),
-                                      ),
-                                      FilledButton(
-                                        onPressed: () => context.pop(true),
-                                        child: const Text('Remove'),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                                if (confirmed != true) return;
-                                await ref
-                                    .read(operationsViewModelProvider)
-                                    .delete(
-                                      '/organizations/$orgId/members/${member['id']}',
-                                    );
-                              } else {
-                                await ref.read(operationsViewModelProvider).update(
-                                  '/organizations/$orgId/members/${member['id']}',
-                                  {'role': role},
-                                );
+                                  );
+                                  if (confirmed != true) return;
+                                  await ref
+                                      .read(operationsViewModelProvider)
+                                      .delete(
+                                        '/organizations/$orgId/members/${member['id']}',
+                                      );
+                                } else {
+                                  await ref
+                                      .read(operationsViewModelProvider)
+                                      .update(
+                                        '/organizations/$orgId/members/${member['id']}',
+                                        {'role': role},
+                                      );
+                                }
+                                ref.invalidate(membersProvider(orgId));
+                              } catch (e) {
+                                if (context.mounted) showError(context, e);
                               }
-                              ref.invalidate(membersProvider(orgId));
-                            } catch (e) {
-                              if (context.mounted) showError(context, e);
-                            }
-                          },
-                          itemBuilder: (_) =>
-                              ['ADMIN', 'MANAGER', 'STAFF', 'VIEWER', 'REMOVE']
-                                  .map(
-                                    (role) => PopupMenuItem(
-                                      value: role,
-                                      child: Text(
-                                        role == 'REMOVE'
-                                            ? 'Remove access'
-                                            : role,
+                            },
+                            itemBuilder: (_) =>
+                                [
+                                      'ADMIN',
+                                      'MANAGER',
+                                      'STAFF',
+                                      'VIEWER',
+                                      'REMOVE',
+                                    ]
+                                    .map(
+                                      (role) => PopupMenuItem(
+                                        value: role,
+                                        child: Text(
+                                          role == 'REMOVE'
+                                              ? 'Remove access'
+                                              : role,
+                                        ),
                                       ),
-                                    ),
-                                  )
-                                  .toList(),
+                                    )
+                                    .toList(),
+                          ),
                         ),
                       ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Property staff',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: ref.watch(selectedPropertyProvider) == null
+                      ? null
+                      : () => context.push('/action/staff'),
+                  icon: const Icon(Icons.person_add_alt_1_outlined),
+                  label: const Text('Add staff'),
+                ),
+              ],
+            ),
+            PgAsync(
+              value: ref.watch(pagedListProvider(staffQuery)),
+              placeholder: const TenantSkeleton(TenantPlaceholder.cards),
+              retry: () => ref.invalidate(pagedListProvider(staffQuery)),
+              data: (staffMembers) => Column(
+                children: [
+                  if (staffMembers.isEmpty)
+                    const ListTile(title: Text('No property staff found')),
+                  for (final staff in staffMembers)
+                    PgCard(
+                      padding: EdgeInsets.zero,
+                      onTap: () =>
+                          context.push('/action/staff?id=${staff['id']}'),
+                      child: ListTile(
+                        title: Text(
+                          '${staff['firstName']} ${staff['lastName'] ?? ''}',
+                        ),
+                        subtitle: Text(
+                          '${staff['mobile']} · ${staff['status'] ?? ''}',
+                        ),
+                        leading: const Icon(Icons.badge_outlined),
+                        trailing: const Icon(Icons.chevron_right),
+                      ),
+                    ),
+                  if (ref.read(pagedListProvider(staffQuery).notifier).hasMore)
+                    TextButton(
+                      onPressed: () => _loadNext(context, ref, staffQuery),
+                      child: const Text('Load more staff'),
                     ),
                 ],
               ),
             ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Property staff',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              TextButton.icon(
-                onPressed: ref.watch(selectedPropertyProvider) == null
-                    ? null
-                    : () => context.push('/action/staff'),
-                icon: const Icon(Icons.person_add_alt_1_outlined),
-                label: const Text('Add staff'),
-              ),
-            ],
-          ),
-          PgAsync(
-            value: ref.watch(pagedListProvider(staffQuery)),
-            placeholder: const TenantSkeleton(TenantPlaceholder.cards),
-            retry: () => ref.invalidate(pagedListProvider(staffQuery)),
-            data: (staffMembers) => Column(
-              children: [
-                for (final staff in staffMembers)
-                  PgCard(
-                    onTap: () =>
-                        context.push('/action/staff?id=${staff['id']}'),
-                    child: ListTile(
-                      title: Text(
-                        '${staff['firstName']} ${staff['lastName'] ?? ''}',
-                      ),
-                      subtitle: Text('${staff['mobile']}'),
-                    ),
-                  ),
-                if (ref.read(pagedListProvider(staffQuery).notifier).hasMore)
-                  TextButton(
-                    onPressed: () => ref
-                        .read(pagedListProvider(staffQuery).notifier)
-                        .loadMore(),
-                    child: const Text('Load more staff'),
-                  ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -385,10 +385,7 @@ Page<void> _smoothPage(
   final (beginOffset, parallaxOffset) = switch (direction) {
     ScreenSwipeDirection.left => (const Offset(1, 0), const Offset(-0.22, 0)),
     ScreenSwipeDirection.right => (const Offset(-1, 0), const Offset(0.22, 0)),
-    _ =>
-      fade
-          ? (const Offset(0.06, 0), const Offset(-0.04, 0))
-          : (const Offset(1, 0), const Offset(-0.22, 0)),
+    _ => (Offset(fade ? .06 : .12, 0), const Offset(-0.05, 0)),
   };
   return CustomTransitionPage<void>(
     key: state.pageKey,
@@ -403,7 +400,7 @@ Page<void> _smoothPage(
           child: child,
           beginOffset: beginOffset,
           parallaxOffset: parallaxOffset,
-          fade: fade && direction is! ScreenSwipeDirection,
+          fade: direction is! ScreenSwipeDirection,
         ),
   );
 }

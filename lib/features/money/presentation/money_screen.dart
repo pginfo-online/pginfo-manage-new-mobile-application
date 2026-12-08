@@ -9,8 +9,10 @@ import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../app/di/providers.dart';
+import '../../../core/design_system/theme.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/components/common.dart';
+import '../../../shared/components/tab_scaffold.dart';
 import '../../tenants/presentation/tenant_screens.dart';
 import '../money_data.dart';
 import 'money_forms.dart';
@@ -19,35 +21,17 @@ import 'money_widgets.dart';
 class MoneyScreen extends StatelessWidget {
   const MoneyScreen({super.key});
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 6,
-    child: Scaffold(
-      appBar: const PgHeader(
-        showProperty: true,
-        bottom: TabBar(
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          tabs: [
-            Tab(text: 'Due Packages'),
-            Tab(text: 'Dues'),
-            Tab(text: 'Collections'),
-            Tab(text: 'Expense'),
-            Tab(text: 'Report'),
-            Tab(text: 'Bank'),
-          ],
-        ),
-      ),
-      body: const TabBarView(
-        children: [
-          MoneyTab(kind: 'packages'),
-          MoneyTab(kind: 'dues'),
-          MoneyTab(kind: 'collections'),
-          MoneyTab(kind: 'expenses'),
-          MoneyReportsTab(),
-          MoneyTab(kind: 'banks'),
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => const PgTabScaffold(
+    title: 'Money',
+    labels: ['Dues', 'Collection', 'Expense', 'Report', 'Bank', 'Dues Package'],
+    children: [
+      MoneyTab(kind: 'dues'),
+      MoneyTab(kind: 'collections'),
+      MoneyTab(kind: 'expenses'),
+      MoneyReportsTab(),
+      MoneyTab(kind: 'banks'),
+      MoneyTab(kind: 'packages'),
+    ],
   );
 }
 
@@ -72,17 +56,18 @@ class _MoneyTabState extends ConsumerState<MoneyTab>
   }
 
   Future<void> filter() async {
-    final result = await Navigator.push<Map<String, String>>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => MoneyFilterScreen(
-          values: filters,
-          dues: widget.kind == 'dues',
-          packages: widget.kind == 'packages',
-          expense: widget.kind == 'expenses',
-        ),
-      ),
-    );
+    final result = await Navigator.of(context, rootNavigator: true)
+        .push<Map<String, String>>(
+          MaterialPageRoute(
+            builder: (_) => MoneyFilterScreen(
+              values: filters,
+              dues: widget.kind == 'dues',
+              packages: widget.kind == 'packages',
+              expense: widget.kind == 'expenses',
+              collection: widget.kind == 'collections',
+            ),
+          ),
+        );
     if (result != null && mounted) setState(() => filters = result);
   }
 
@@ -134,6 +119,7 @@ class _MoneyTabState extends ConsumerState<MoneyTab>
     return Scaffold(
       floatingActionButton: ['packages', 'expenses', 'banks'].contains(kind)
           ? FloatingActionButton(
+              heroTag: null,
               tooltip: kind == 'packages'
                   ? 'Add Due Package'
                   : kind == 'expenses'
@@ -163,6 +149,23 @@ class _MoneyTabState extends ConsumerState<MoneyTab>
       body: MoneyList(
         query: query,
         header: [
+          SearchField(
+            hint: kind == 'dues'
+                ? 'Search tenant, phone or room'
+                : 'Search ${kind == 'packages' ? 'due packages' : kind}',
+            maxLength: 100,
+            trailing: PgFilterButton(
+              label: 'Filter ${kind == 'banks' ? 'bank accounts' : kind}',
+              active: filters.isNotEmpty,
+              onPressed: kind == 'banks' ? bankFilter : filter,
+            ),
+            onChanged: (v) {
+              debounce?.cancel();
+              debounce = Timer(const Duration(milliseconds: 300), () {
+                if (mounted) setState(() => search = v.trim());
+              });
+            },
+          ),
           if (kind == 'banks')
             OutlinedButton.icon(
               onPressed: () =>
@@ -170,42 +173,16 @@ class _MoneyTabState extends ConsumerState<MoneyTab>
               icon: const Icon(Icons.receipt_long_outlined),
               label: const Text('Cashfree collections and settlements'),
             ),
-          Row(
-            children: [
-              Expanded(
-                child: SearchField(
-                  hint: kind == 'dues'
-                      ? 'Search tenant, phone or room'
-                      : 'Search ${kind == 'packages' ? 'due packages' : kind}',
-                  trailing: IconButton(
-                    tooltip: 'Filter',
-                    onPressed: kind == 'banks' ? bankFilter : filter,
-                    icon: Badge(
-                      isLabelVisible: filters.isNotEmpty,
-                      child: const Icon(Icons.tune),
-                    ),
-                  ),
-                  onChanged: (v) {
-                    debounce?.cancel();
-                    debounce = Timer(const Duration(milliseconds: 350), () {
-                      if (mounted) setState(() => search = v.trim());
-                    });
-                  },
-                ),
+          if (kind == 'dues')
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: () =>
+                    openMoneyScreen(context, const MoneyBulkReminderScreen()),
+                icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                label: const Text('Bulk reminder'),
               ),
-              const SizedBox(width: 4),
-              if (kind == 'dues')
-                OutlinedButton.icon(
-                  onPressed: () =>
-                      openMoneyScreen(context, const MoneyBulkReminderScreen()),
-                  icon: const Icon(Icons.notifications_active_outlined),
-                  label: const Text(
-                    'Bulk\nReminder',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-            ],
-          ),
+            ),
           if (filters.isNotEmpty)
             Wrap(
               spacing: 8,
@@ -226,6 +203,9 @@ class _MoneyTabState extends ConsumerState<MoneyTab>
                     ('CONFIRMED', 'Confirmed'),
                     ('PENDING', 'Pending'),
                     ('DISPUTED', 'Disputed'),
+                    ('FAILED', 'Failed'),
+                    ('REFUNDED', 'Refunded'),
+                    ('EXPIRED', 'Expired'),
                     ('', 'All'),
                   ])
                     Padding(
@@ -244,7 +224,18 @@ class _MoneyTabState extends ConsumerState<MoneyTab>
             MoneyReconciliationBanner(property: property),
           ],
           if (metrics.isNotEmpty)
-            MoneyStats(property: property, labels: metrics),
+            MoneyStats(
+              property: property,
+              labels: metrics,
+              amountColor: Theme.of(context).brightness == Brightness.light
+                  ? switch (kind) {
+                      'dues' => Theme.of(context).colorScheme.error,
+                      'collections' => PgTheme.lightCollectionAmount,
+                      'expenses' => PgTheme.lightExpenseAmount,
+                      _ => null,
+                    }
+                  : null,
+            ),
           const SizedBox(height: 12),
         ],
         item: (row) => switch (kind) {
@@ -259,29 +250,23 @@ class _MoneyTabState extends ConsumerState<MoneyTab>
   }
 
   Future<void> bankFilter() async {
-    final result = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final status in [
-            'ALL',
-            'ACTIVE',
-            'PENDING',
-            'SUSPENDED',
-            'REJECTED',
-          ])
-            ListTile(
-              title: Text(status),
-              onTap: () => Navigator.pop(c, status),
-            ),
-        ],
-      ),
+    final result = await openPgFilters(
+      context,
+      title: 'Filter bank accounts',
+      values: filters,
+      groups: const {
+        'status': (
+          title: 'Account status',
+          options: {
+            'ACTIVE': 'Active',
+            'PENDING': 'Pending',
+            'SUSPENDED': 'Suspended',
+            'REJECTED': 'Rejected',
+          },
+        ),
+      },
     );
-    if (result != null && mounted) {
-      setState(() => filters = result == 'ALL' ? {} : {'status': result});
-    }
+    if (result != null && mounted) setState(() => filters = result);
   }
 
   Widget packageCard(MoneyRow row) => PgCard(
@@ -341,70 +326,89 @@ class _MoneyTabState extends ConsumerState<MoneyTab>
       ],
     ),
   );
-  Widget collectionCard(MoneyRow row) => MoneyTenantCard(
-    resident: {
+  Widget collectionCard(MoneyRow row) {
+    final resident = {
       ...moneyMap(row['resident']),
       if (row['collectionProperty'] case final String name)
         'property': {'name': name},
-    },
-    trailing: Text(
-      moneyAmount(moneyInt(row['netAmountPaise'] ?? row['amount'])),
-      style: const TextStyle(fontWeight: FontWeight.bold),
-    ),
-    children: [
-      if (moneyInt(row['gatewayRefundedAmount']) > 0)
-        Text('Refunded ${moneyAmount(moneyInt(row['gatewayRefundedAmount']))}'),
-      const Divider(),
-      Row(
+    };
+    final status = row['status'] ?? 'CONFIRMED';
+    final refund = moneyInt(row['gatewayRefundedAmount']);
+    return PgCard(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Text(
-              '${'${row['mode']}'.replaceAll('_', ' ')} · ${'${row['collectionDate']}'.split('T').first}\n${row['status'] ?? 'CONFIRMED'}',
+          _MoneyRecordTitle(
+            icon: Icons.payments_outlined,
+            title: moneyName(resident),
+            subtitle: moneyRoom(resident),
+            amount: moneyAmount(
+              moneyInt(row['netAmountPaise'] ?? row['amount']),
             ),
+            lightAmountColor: PgTheme.lightCollectionAmount,
           ),
-          if (row['status'] == 'CONFIRMED')
-            TextButton.icon(
-              onPressed: () => context.push('/action/receipt?id=${row['id']}'),
-              icon: const Icon(Icons.receipt_long_outlined),
-              label: const Text('Receipt'),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${_moneyLabel(row['mode'])} · ${_moneyDate(row['collectionDate'])} · ${_moneyLabel(status)}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              if (status == 'CONFIRMED')
+                TextButton.icon(
+                  onPressed: () =>
+                      context.push('/action/receipt?id=${row['id']}'),
+                  icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                  label: const Text('Receipt'),
+                ),
+            ],
+          ),
+          if (refund > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text('Refunded ${moneyAmount(refund)}'),
             ),
         ],
       ),
-    ],
-  );
-  Widget expenseCard(MoneyRow row) => PgCard(
-    onTap: () =>
-        openMoneyScreen(context, MoneyEditor(kind: 'expense', initial: row)),
-    child: Column(
-      children: [
-        Row(
-          children: [
-            CircleAvatar(
-              child: Icon(moneyExpenseIcon('${row['category']?['name']}')),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
+    );
+  }
+
+  Widget expenseCard(MoneyRow row) {
+    final category = row['category']?['name']?.toString() ?? 'Expense';
+    final parties = [
+      if (row['paidBy'] case final String name when name.isNotEmpty) 'By $name',
+      if (row['paidTo'] case final String name when name.isNotEmpty) 'To $name',
+    ];
+    return PgCard(
+      padding: const EdgeInsets.all(12),
+      onTap: () =>
+          openMoneyScreen(context, MoneyEditor(kind: 'expense', initial: row)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _MoneyRecordTitle(
+            icon: moneyExpenseIcon(category),
+            title: category,
+            subtitle:
+                '${_moneyDate(row['expenseDate'])} · ${_moneyLabel(row['paymentMode'])}',
+            amount: moneyAmount(moneyInt(row['amount'])),
+            lightAmountColor: PgTheme.lightExpenseAmount,
+          ),
+          if (parties.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 46, top: 4),
               child: Text(
-                '${row['category']?['name'] ?? 'Expense'}',
-                style: Theme.of(context).textTheme.titleMedium,
+                parties.join(' · '),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-            Text(
-              moneyAmount(moneyInt(row['amount'])),
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        const Divider(),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            'Paid By: ${row['paidBy'] ?? '—'}\nPaid To: ${row['paidTo'] ?? '—'}\nPayment Mode: ${row['paymentMode']}\n${'${row['expenseDate']}'.split('T').first}',
-          ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
+
   Future<void> updateCashfreeBank(MoneyRow row) async {
     final id = row['id'];
     try {
@@ -576,147 +580,249 @@ class MoneyReconciliationScreen extends StatelessWidget {
   );
 }
 
-class MoneyDueCard extends ConsumerStatefulWidget {
-  const MoneyDueCard({super.key, required this.due});
-  final MoneyRow due;
+String _moneyLabel(Object? value) => (value?.toString() ?? '—')
+    .split('_')
+    .map(
+      (word) =>
+          word.isEmpty ? word : '${word[0]}${word.substring(1).toLowerCase()}',
+    )
+    .join(' ');
+
+String _moneyDate(Object? value) => value?.toString().split('T').first ?? '—';
+
+class _MoneyRecordTitle extends StatelessWidget {
+  const _MoneyRecordTitle({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.amount,
+    required this.lightAmountColor,
+  });
+
+  final IconData icon;
+  final String title, subtitle, amount;
+  final Color lightAmountColor;
+
   @override
-  ConsumerState<MoneyDueCard> createState() => _MoneyDueCardState();
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Row(
+      children: [
+        CircleAvatar(
+          radius: 18,
+          backgroundColor: scheme.primaryContainer,
+          foregroundColor: scheme.onPrimaryContainer,
+          child: Icon(icon, size: 19),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          flex: 3,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: theme.textTheme.titleSmall,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (subtitle.isNotEmpty)
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          flex: 2,
+          child: Text(
+            amount,
+            textAlign: TextAlign.end,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: theme.brightness == Brightness.light
+                  ? lightAmountColor
+                  : scheme.onSurface,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
-class _MoneyDueCardState extends ConsumerState<MoneyDueCard> {
-  bool open = false;
-  double drag = 0;
-  Future<void> action(String action) async {
-    setState(() => open = false);
-    final id = '${widget.due['id']}';
+class MoneyDueCard extends ConsumerWidget {
+  const MoneyDueCard({super.key, required this.due});
+
+  final MoneyRow due;
+
+  static const _actions = {
+    'Give Discount': Icons.percent,
+    'Add Dues': Icons.add_circle_outline,
+    'Remind Parent': Icons.notifications_outlined,
+    'Add Remarks': Icons.note_add_outlined,
+  };
+
+  Future<void> _action(
+    BuildContext context,
+    WidgetRef ref,
+    String action,
+  ) async {
+    final id = '${due['id']}';
     if (action == 'Add Dues') {
       await context.push('/action/due?residentId=$id');
-      if (mounted) refreshMoney(ref);
+      if (context.mounted) refreshMoney(ref);
     } else {
       await showMoneySheet(context, id, action);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final row = widget.due, r = moneyMap(row['resident']);
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 8, bottom: 4),
-          child: Chip(
-            avatar: const Icon(Icons.calendar_today_outlined, size: 16),
-            label: Text('Due on: ${'${row['dueDate']}'.split('T').first}'),
-          ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final resident = moneyMap(due['resident']);
+    final days = moneyInt(due['overdueDays']);
+    final isOverdue = days > 0;
+    final amountColor = theme.brightness == Brightness.light || isOverdue
+        ? scheme.error
+        : scheme.onSurface;
+    final date = DateTime.tryParse(_moneyDate(due['dueDate']));
+    final dueDate = date == null
+        ? 'Due date unavailable'
+        : 'Due ${MaterialLocalizations.of(context).formatShortDate(date)}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: theme.cardColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: scheme.outlineVariant),
         ),
-        GestureDetector(
-          onHorizontalDragStart: (_) => drag = 0,
-          onHorizontalDragUpdate: (d) => drag += d.delta.dx,
-          onHorizontalDragEnd: (_) {
-            if (drag.abs() > 24) setState(() => open = drag < 0);
-          },
-          child: LayoutBuilder(
-            builder: (context, constraints) => ClipRect(
-              child: Stack(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 10, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  if (open)
-                    Positioned(
-                      right: 0,
-                      top: 4,
-                      bottom: 4,
-                      width: constraints.maxWidth * .46,
-                      child: Material(
-                        color: Theme.of(context).colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(16),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: [
-                            for (final a in [
-                              'Give Discount',
-                              'Add Dues',
-                              'Remind Parent',
-                              'Add Remarks',
-                            ])
-                              TextButton(
-                                onPressed: () => action(a),
-                                child: Text(a),
-                              ),
-                          ],
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: scheme.primaryContainer,
+                    foregroundColor: scheme.onPrimaryContainer,
+                    child: const Icon(Icons.person_outline, size: 19),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          moneyName(resident),
+                          style: theme.textTheme.titleSmall,
                         ),
-                      ),
+                        Text(
+                          moneyRoom(resident),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
-                  AnimatedSlide(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                    offset: open ? const Offset(-.46, 0) : Offset.zero,
-                    child: AbsorbPointer(
-                      absorbing: open,
-                      child: MoneyTenantCard(
-                        resident: r,
-                        children: [
-                          const SizedBox(height: 12),
-                          Row(
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Quick actions',
+                    onSelected: (action) => _action(context, ref, action),
+                    itemBuilder: (_) => [
+                      for (final action in _actions.entries)
+                        PopupMenuItem(
+                          value: action.key,
+                          child: Row(
                             children: [
-                              Expanded(
-                                child: Text(
-                                  moneyAmount(moneyInt(row['outstanding'])),
-                                  style: TextStyle(
-                                    color: Theme.of(context).colorScheme.error,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 24,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                moneyInt(row['overdueDays']) > 0
-                                    ? '${row['overdueDays']} days overdue'
-                                    : 'Upcoming / due today',
-                              ),
+                              Icon(action.value, size: 20),
+                              const SizedBox(width: 12),
+                              Flexible(child: Text(action.key)),
                             ],
                           ),
-                          const Divider(),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              FilledButton(
-                                onPressed: () => openMoneyScreen(
-                                  context,
-                                  RecordMoneyPaymentScreen(
-                                    residentId: '${row['id']}',
-                                  ),
-                                ),
-                                child: const Text('Record Now'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: () => showMoneySheet(
-                                  context,
-                                  '${row['id']}',
-                                  'Remind to Pay',
-                                ),
-                                icon: const Icon(Icons.chat_outlined, size: 18),
-                                label: const Text('Remind to Pay'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
+                        ),
+                    ],
                   ),
                 ],
               ),
-            ),
+              const Divider(height: 14),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    moneyAmount(moneyInt(due['outstanding'])),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: amountColor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (isOverdue)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: scheme.errorContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        child: Text(
+                          '$days ${days == 1 ? 'day' : 'days'} overdue',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.onErrorContainer,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                dueDate,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton(
+                      onPressed: () => showMoneySheet(
+                        context,
+                        '${due['id']}',
+                        'Remind to Pay',
+                      ),
+                      child: const Text('Remind to Pay'),
+                    ),
+                    FilledButton.tonal(
+                      onPressed: () => openMoneyScreen(
+                        context,
+                        RecordMoneyPaymentScreen(residentId: '${due['id']}'),
+                      ),
+                      child: const Text('Record Now'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: () => setState(() => open = !open),
-            icon: Icon(open ? Icons.close : Icons.more_horiz),
-            label: Text(open ? 'Close actions' : 'Quick actions'),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -975,21 +1081,23 @@ class _MoneyReportsState extends ConsumerState<MoneyReportsTab> {
             Expanded(
               child: SearchField(
                 hint: 'Search reports',
-                onChanged: (v) => setState(() => search = v.toLowerCase()),
+                onChanged: (v) =>
+                    setState(() => search = v.trim().toLowerCase()),
               ),
             ),
-            IconButton(
-              tooltip: 'Report date filters',
+            PgFilterButton(
+              label: 'Report date filters',
+              active: filters.isNotEmpty,
               onPressed: () async {
-                final result = await Navigator.push<Map<String, String>>(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => MoneyFilterScreen(values: filters),
-                  ),
-                );
+                final result = await Navigator.of(context, rootNavigator: true)
+                    .push<Map<String, String>>(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            MoneyFilterScreen(values: filters, report: true),
+                      ),
+                    );
                 if (result != null && mounted) setState(() => filters = result);
               },
-              icon: const Icon(Icons.tune),
             ),
           ],
         ),
@@ -999,6 +1107,12 @@ class _MoneyReportsState extends ConsumerState<MoneyReportsTab> {
             onDeleted: () => setState(() => filters = {}),
           ),
         const SizedBox(height: 16),
+        if (![
+          'dues',
+          'collections',
+          'expenses',
+        ].any((type) => type.contains(search)))
+          const ListTile(title: Text('No reports found')),
         for (final type in ['dues', 'collections', 'expenses'])
           if (type.contains(search))
             PgCard(

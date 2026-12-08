@@ -58,7 +58,7 @@ void main() {
       if (mode == 'optional' || mode == 'remind') {
         await tester.tap(
           find.text(
-            mode == 'optional' ? 'Skip this update' : 'Remind me tomorrow',
+            mode == 'optional' ? 'Skip This Version' : 'Remind Me Tomorrow',
           ),
         );
         await tester.pumpAndSettle();
@@ -69,7 +69,9 @@ void main() {
       } else if (mode == 'mandatory' || mode == 'maintenance') {
         expect(find.text('Home'), findsNothing);
         api.build = 3;
-        await tester.tap(find.text('Check again'));
+        await tester.tap(
+          find.text(mode == 'maintenance' ? 'Check Status' : 'Check Again'),
+        );
         await tester.pumpAndSettle();
         expect(
           find.text('Home'),

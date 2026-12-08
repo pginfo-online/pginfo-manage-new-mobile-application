@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/design_system/theme.dart';
 import '../../../shared/components/common.dart';
+import '../../../shared/components/tab_scaffold.dart';
 
 typedef _Shortcut = (String label, IconData icon, String path);
 
@@ -37,6 +39,7 @@ class _AllState extends State<AllScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final matches = <String, List<_Shortcut>>{
       for (final section in _sections.entries)
         section.key: [
@@ -47,7 +50,14 @@ class _AllState extends State<AllScreen> {
         ],
     };
     return Scaffold(
-      appBar: const PgHeader(title: 'All shortcuts'),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        toolbarHeight: 52,
+        titleSpacing: 0,
+        backgroundColor: PgTheme.mainHeaderSurface(context),
+        foregroundColor: colors.onSurface,
+        title: const PgToolbarTitle(title: 'All'),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,

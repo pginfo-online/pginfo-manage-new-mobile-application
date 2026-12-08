@@ -77,6 +77,8 @@ class MoneyFakeApi extends ApiClient {
         'currentDues': 1200000,
         'monthDues': 1200000,
         'unpaidRent': 1000000,
+        'monthCollection': 160000,
+        'monthExpenses': 85000,
       };
     }
     if (path.endsWith('/payment-context')) {
@@ -117,8 +119,31 @@ class MoneyFakeApi extends ApiClient {
     }
     final page = query?['page'] ?? 1;
     if (page == 2 && failMore) throw const ApiFailure('Connection lost', null);
+    final rows = switch (path) {
+      '/money/dues' => [due],
+      '/payments' => [
+        {
+          'id': 'payment-fixture',
+          'resident': tenant,
+          'amount': 72500,
+          'status': 'CONFIRMED',
+          'mode': 'CASH',
+          'collectionDate': '2026-11-07',
+        },
+      ],
+      '/expenses' => [
+        {
+          'id': 'expense-fixture',
+          'category': {'name': 'Supplies'},
+          'amount': 42500,
+          'paymentMode': 'CASH',
+          'expenseDate': '2026-11-07',
+        },
+      ],
+      _ => const <MoneyRow>[],
+    };
     return {
-      'data': path.endsWith('/dues') ? [due] : <dynamic>[],
+      'data': rows,
       'meta': {'total': 2, 'hasMore': page == 1},
     };
   }
@@ -192,9 +217,12 @@ void main() {
             ],
           ),
         ],
-        child: MaterialApp(
-          theme: PgTheme.build(Brightness.light),
-          home: RepaintBoundary(key: const ValueKey('screen'), child: child),
+        child: RepaintBoundary(
+          key: const ValueKey('window'),
+          child: MaterialApp(
+            theme: PgTheme.build(Brightness.light),
+            home: RepaintBoundary(key: const ValueKey('screen'), child: child),
+          ),
         ),
       ),
     );
@@ -209,32 +237,34 @@ void main() {
         () => precacheImage(
           const ResizeImage(
             AssetImage('assets/images/pginfo-logo.png'),
-            width: 114,
+            width: 90,
           ),
           tester.element(find.byType(MoneyScreen)),
         ),
       );
       await tester.pumpAndSettle();
       for (final label in [
-        'Due Packages',
+        'Dues Package',
         'Dues',
-        'Collections',
+        'Collection',
         'Expense',
         'Report',
         'Bank',
       ]) {
         expect(find.text(label), findsOneWidget);
       }
-      await tester.tap(find.text('Dues'));
-      await tester.pumpAndSettle();
       expect(find.text('Madhav Sharma'), findsOneWidget);
       expect(find.text('Record Now'), findsOneWidget);
+      expect(find.text('3 days overdue'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byKey(const ValueKey('screen')),
         matchesGoldenFile('../goldens/money_dues.png'),
       );
       await tester.drag(find.byType(MoneyDueCard), const Offset(-170, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Give Discount'), findsNothing);
+      await tester.tap(find.byTooltip('Quick actions'));
       await tester.pumpAndSettle();
       for (final label in [
         'Give Discount',
@@ -246,11 +276,75 @@ void main() {
       }
       expect(tester.takeException(), isNull);
       await expectLater(
-        find.byKey(const ValueKey('screen')),
-        matchesGoldenFile('../goldens/money_swipe.png'),
+        find.byKey(const ValueKey('window')),
+        matchesGoldenFile('../goldens/money_due_actions.png'),
       );
     },
   );
+  testWidgets('uses red for all light mode dues and dark mode overdue dues', (
+    tester,
+  ) async {
+    for (final brightness in Brightness.values) {
+      final theme = PgTheme.build(brightness);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: ListView(
+                children: [
+                  MoneyDueCard(due: {...due, 'overdueDays': 1}),
+                  MoneyDueCard(
+                    due: {...due, 'overdueDays': 0, 'outstanding': 50000},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 day overdue'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('₹12,000')).style?.color,
+        theme.colorScheme.error,
+      );
+      expect(
+        tester.widget<Text>(find.text('₹500')).style?.color,
+        brightness == Brightness.light
+            ? theme.colorScheme.error
+            : theme.colorScheme.onSurface,
+      );
+    }
+  });
+
+  testWidgets('light mode collection and expense cards use distinct amounts', (
+    tester,
+  ) async {
+    await render(tester, const MoneyScreen());
+    await tester.tap(find.widgetWithText(Tab, 'Collection'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.text('₹725')).style?.color,
+      PgTheme.lightCollectionAmount,
+    );
+    expect(
+      tester.widget<Text>(find.text('₹1,600')).style?.color,
+      PgTheme.lightCollectionAmount,
+    );
+
+    await tester.tap(find.widgetWithText(Tab, 'Expense'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.text('₹425')).style?.color,
+      PgTheme.lightExpenseAmount,
+    );
+    expect(
+      tester.widget<Text>(find.text('₹850')).style?.color,
+      PgTheme.lightExpenseAmount,
+    );
+  });
+
   testWidgets('payment form displays tenant, real totals and payment breakup', (
     tester,
   ) async {

@@ -8,6 +8,9 @@ class PgTheme {
   static const positive = Color(0xff13bd88);
   static const negative = Color(0xffed747b);
   static const canvas = Color(0xfff8f4f8);
+  static const lightMainHeader = Color(0xfff1f7ff);
+  static const lightCollectionAmount = Color(0xff146c43);
+  static const lightExpenseAmount = Color(0xff654592);
 
   // Refined Warm Charcoal-Plum Dark Palette (Material 3 tonal elevation)
   static const darkCanvas = Color(0xff110e14);
@@ -25,6 +28,21 @@ class PgTheme {
   static const lightTealAccent = Color(0xff0d7c66);
   static const darkGoldAccent = Color(0xfff3c969);
   static const lightGoldAccent = Color(0xffb47b09);
+
+  static Color mainHeaderSurface(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return scheme.brightness == Brightness.light
+        ? lightMainHeader
+        : scheme.surface;
+  }
+
+  static LinearGradient headerGradient(BuildContext context) => LinearGradient(
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+    colors: Theme.of(context).brightness == Brightness.dark
+        ? const [Color(0xff201923), Color(0xff372538), Color(0xff27243c)]
+        : const [Color(0xff4a2d4b), Color(0xff704170), Color(0xff514372)],
+  );
 
   static Color availableBedBg(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
@@ -200,7 +218,9 @@ class PgTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: dark ? darkHeader : null,
-        indicatorColor: dark ? scheme.primaryContainer : scheme.primaryContainer,
+        indicatorColor: dark
+            ? scheme.primaryContainer
+            : scheme.primaryContainer,
         surfaceTintColor: Colors.transparent,
         iconTheme: dark
             ? WidgetStateProperty.resolveWith((states) {
@@ -339,8 +359,8 @@ class PgSmoothPageTransitionsBuilder extends PageTransitionsBuilder {
       animation: animation,
       secondaryAnimation: secondaryAnimation,
       child: child,
-      beginOffset: const Offset(1.0, 0.0),
-      parallaxOffset: const Offset(-0.22, 0.0),
+      beginOffset: const Offset(0.12, 0.0),
+      parallaxOffset: const Offset(-0.05, 0.0),
       fade: true,
     );
   }
@@ -355,15 +375,11 @@ Widget buildSmoothSlideTransition({
   Offset parallaxOffset = const Offset(-0.22, 0.0),
   bool fade = false,
 }) {
-  final primaryCurve = CurvedAnimation(
-    parent: animation,
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeInCubic,
+  final primaryCurve = animation.drive(
+    CurveTween(curve: Curves.easeInOutCubic),
   );
-  final secondaryCurve = CurvedAnimation(
-    parent: secondaryAnimation,
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeInCubic,
+  final secondaryCurve = secondaryAnimation.drive(
+    CurveTween(curve: Curves.easeInOutCubic),
   );
 
   final incoming = SlideTransition(
@@ -374,10 +390,10 @@ Widget buildSmoothSlideTransition({
     textDirection: TextDirection.ltr,
     child: fade
         ? FadeTransition(
-            opacity: CurvedAnimation(
-              parent: animation,
-              curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
-              reverseCurve: const Interval(0.35, 1.0, curve: Curves.easeIn),
+            opacity: animation.drive(
+              CurveTween(
+                curve: const Interval(0.0, 0.65, curve: Curves.easeOut),
+              ),
             ),
             child: child,
           )

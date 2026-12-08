@@ -7,6 +7,7 @@ import 'package:mobile/core/design_system/theme.dart';
 import 'package:mobile/core/network/api_client.dart';
 import 'package:mobile/features/property/presentation/property_dashboard_screen.dart';
 import 'package:mobile/features/property/presentation/room_form_screen.dart';
+import 'package:mobile/shared/components/tab_scaffold.dart';
 import 'package:mobile/shared/models/models.dart';
 
 class _SelectedProperty extends SelectedProperty {
@@ -89,16 +90,28 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Vanalilka'), findsOneWidget);
+    expect(find.text('Property'), findsOneWidget);
+    expect(find.text('Vanalilka'), findsNothing);
     expect(find.text('101'), findsOneWidget);
-    expect(find.text('Total Rooms'), findsOneWidget);
+    expect(find.text('Total Rooms · 1'), findsOneWidget);
     await tester.drag(find.text('101'), const Offset(-240, 0));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Room'), findsOneWidget);
-    expect(find.text('Disable for Rent'), findsOneWidget);
-    expect(find.text('Unpublish'), findsOneWidget);
-    expect(find.text('Delete Room'), findsOneWidget);
-    await tester.drag(find.byType(RoomDashboardCard), const Offset(240, 0));
+    expect(find.text('Edit Room'), findsNothing);
+    await tester.tap(find.byTooltip('Room actions'));
+    await tester.pumpAndSettle();
+    for (final label in [
+      'Add tenant',
+      'Edit Room',
+      'Disable for Rent',
+      'Unpublish',
+      'Delete Room',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('Delete Room'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete room?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('101'));
     await tester.pumpAndSettle();
@@ -109,27 +122,106 @@ void main() {
   testWidgets('rent-disabled rooms expose no tenant allocation action', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final room = _PropertyRepository().sample.copyWith(isDisabledForRent: true);
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
+          theme: PgTheme.build(Brightness.dark),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.6)),
+            child: child!,
+          ),
           home: Scaffold(body: RoomDashboardCard(room: room)),
         ),
       ),
     );
     expect(find.text('Rent disabled'), findsOneWidget);
-    expect(
-      tester
-          .widget<IconButton>(
-            find.byWidgetPredicate(
-              (widget) =>
-                  widget is IconButton && widget.tooltip == 'Add tenant',
-            ),
-          )
-          .onPressed,
-      isNull,
+    await tester.tap(find.byTooltip('Room actions'));
+    await tester.pumpAndSettle();
+    final addTenant = find.ancestor(
+      of: find.text('Add tenant'),
+      matching: find.byWidgetPredicate((widget) => widget is PopupMenuItem),
     );
+    expect(tester.widget<PopupMenuItem>(addTenant).enabled, isFalse);
+    expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'tab strip stays pinned without rebuilding the list when the toolbar moves',
+    (tester) async {
+      var builds = 0;
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PgTheme.build(Brightness.light),
+          home: PgTabScaffold(
+            title: 'Property',
+            labels: const ['Rooms', 'Complaints', 'Food'],
+            children: [
+              Builder(
+                builder: (context) {
+                  builds++;
+                  return ListView.builder(
+                    controller: scroll,
+                    itemCount: 80,
+                    itemExtent: 64,
+                    itemBuilder: (_, i) => Text('Room $i'),
+                  );
+                },
+              ),
+              const SizedBox(),
+              const SizedBox(),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final toolbar = find.ancestor(
+        of: find.byType(PgToolbarTitle),
+        matching: find.byType(SizeTransition),
+      );
+      final tabStrip = find.byType(TabBar);
+      final headerMaterial = find
+          .ancestor(of: tabStrip, matching: find.byType(Material))
+          .first;
+      expect(
+        tester.widget<Material>(headerMaterial).color,
+        PgTheme.lightMainHeader,
+      );
+      final toolbarHeight = tester.getSize(toolbar).height;
+      final tabsY = tester.getTopLeft(tabStrip).dy;
+      final initialBuilds = builds;
+      final list = find.byType(ListView);
+
+      await tester.drag(list, const Offset(0, -220));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(toolbar).height, 0);
+      expect(
+        tester.widget<Material>(headerMaterial).color,
+        PgTheme.lightMainHeader,
+      );
+      expect(
+        tester.getTopLeft(tabStrip).dy,
+        closeTo(tabsY - toolbarHeight, .01),
+      );
+
+      // A vertical programmatic adjustment within the list leaves the header
+      // hidden until the user scrolls back.
+      scroll.jumpTo(scroll.offset + 20);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(toolbar).height, 0);
+      await tester.drag(list, const Offset(0, 100));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(toolbar).height, toolbarHeight);
+      expect(builds, initialBuilds);
+    },
+  );
 
   testWidgets('Add Room screen matches reference UI fields exactly', (
     tester,

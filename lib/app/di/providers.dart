@@ -66,7 +66,8 @@ const roomFilterGroups = {
     'PARTIALLY_OCCUPIED',
     'UNDER_MAINTENANCE',
   ],
-  'Vacancy': ['VACANT_BEDS', 'NO_VACANCY', 'PUBLISHED'],
+  'Vacancy': ['VACANT_BEDS', 'NO_VACANCY'],
+  'Listing visibility': ['PUBLISHED', 'UNPUBLISHED'],
   'Gender': ['MALE', 'FEMALE', 'UNISEX'],
 };
 
@@ -199,10 +200,11 @@ class PgRepository {
     final result = Map<String, dynamic>.from(
       await api.post('/organizations/$id/switch', {}) as Map,
     );
-    await api.storage.write(
-      key: 'accessToken',
-      value: result['accessToken'] as String,
-    );
+    final accessToken = result['accessToken'];
+    if (accessToken is! String || accessToken.isEmpty) {
+      throw const ApiFailure('Unable to switch organization. Try again.', null);
+    }
+    await api.saveTokens({'accessToken': accessToken});
   }
 
   Future<List<Property>> properties() async {
@@ -306,12 +308,13 @@ class PgRepository {
         query: {
           'page': page,
           'limit': limit,
-          if (search.isNotEmpty) 'search': search,
+          if (search.isNotEmpty) ...{'search': search, 'inventory': 'true'},
           'floor': ?floor,
           if (sharing.isNotEmpty) 'sharingTypes': sharing,
           if (statuses.isNotEmpty) 'statuses': statuses,
           if (genders.isNotEmpty) 'genders': genders,
           if (filters.contains('PUBLISHED')) 'published': 'true',
+          if (filters.contains('UNPUBLISHED')) 'published': 'false',
           'vacancy': ?vacancy,
         },
       ),
@@ -570,6 +573,7 @@ class RoomsViewModel extends AsyncNotifier<List<Room>> {
     final search = ref.watch(roomSearchProvider);
     final floor = ref.watch(roomFloorProvider);
     final filters = ref.watch(roomFilterProvider);
+    hasMore = false;
     if (propertyId == null) return [];
     final items = await ref
         .watch(repositoryProvider)
@@ -636,7 +640,11 @@ class RoomsViewModel extends AsyncNotifier<List<Room>> {
       }
       page++;
       hasMore = next.length == 20;
-      state = AsyncData([...state.asData!.value, ...next]);
+      final existing = state.asData!.value;
+      final byId = {
+        for (final room in [...existing, ...next]) room.id: room,
+      };
+      state = AsyncData(byId.values.toList());
     } finally {
       if (revision == generation) loadingMore = false;
     }
@@ -739,7 +747,11 @@ class PagedListViewModel extends AsyncNotifier<List<Map<String, dynamic>>> {
       if (!ref.mounted || !identical(request, generation)) return;
       page++;
       hasMore = next.length == 20;
-      state = AsyncData([...state.asData!.value, ...next]);
+      final existing = state.asData!.value;
+      final merged = {
+        for (final item in [...existing, ...next]) item['id'] ?? Object(): item,
+      };
+      state = AsyncData(merged.values.toList());
     } finally {
       if (identical(request, generation)) loadingMore = false;
     }

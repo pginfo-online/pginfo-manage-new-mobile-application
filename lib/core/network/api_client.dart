@@ -70,10 +70,22 @@ class ApiClient {
               options.path.startsWith('/listings/dining/') ||
               options.path == '/auth/logout';
           if (!public) {
-            final token = _cachedAccessToken ?? await storage.read(key: 'accessToken');
-            _cachedAccessToken = token;
-            if (token != null && options.extra['retried'] != true) {
-              options.headers['Authorization'] = 'Bearer $token';
+            try {
+              final token =
+                  _cachedAccessToken ?? await storage.read(key: 'accessToken');
+              if (token != null && options.extra['retried'] != true) {
+                options.headers['Authorization'] = 'Bearer $token';
+              }
+            } catch (error, stack) {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  error: error,
+                  stackTrace: stack,
+                  message: 'Unable to read your sign-in session.',
+                ),
+              );
+              return;
             }
           }
           options.headers['X-Request-Id'] = DateTime.now()
@@ -138,6 +150,16 @@ class ApiClient {
   late final Dio dio;
   Future<String>? _refreshing;
   String? _cachedAccessToken;
+  Future<void> _tokenWrites = Future.value();
+
+  Future<T> _serializeTokenWrite<T>(Future<T> Function() write) {
+    final result = _tokenWrites.then((_) => write());
+    _tokenWrites = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
 
   bool _sameSession(String previous, String current) {
     final before = readAccessTokenClaims(previous);
@@ -168,56 +190,64 @@ class ApiClient {
           );
       final tokens = response.data!['tokens'] as Map<String, dynamic>;
       final access = tokens['accessToken'] as String;
-      final current = await storage.read(key: 'accessToken');
-      if (current != previous) {
-        // Keep the access token selected by an organization switch, while
-        // retaining the rotated refresh token for that authenticated account.
-        if (current != null &&
-            readAccessTokenClaims(current)?['sub'] ==
-                readAccessTokenClaims(previous)?['sub']) {
-          await storage.write(
-            key: 'refreshToken',
-            value: tokens['refreshToken'] as String,
-          );
-          return current;
+      return await _serializeTokenWrite(() async {
+        final current = await storage.read(key: 'accessToken');
+        final currentRefresh = await storage.read(key: 'refreshToken');
+        if (currentRefresh != refresh || current == null) {
+          throw const ApiFailure('Session changed', 401);
         }
-        throw const ApiFailure('Session changed', 401);
-      }
-      if (!_sameSession(previous, access)) {
-        throw const ApiFailure('Session organization changed', 401);
-      }
-      await saveTokens(tokens);
-      return access;
+        if (current != previous) {
+          if (readAccessTokenClaims(current)?['sub'] ==
+              readAccessTokenClaims(previous)?['sub']) {
+            // A property manager can switch organizations while a refresh is
+            // in flight. Keep the new organization and rotate the same token.
+            await storage.write(
+              key: 'refreshToken',
+              value: tokens['refreshToken'] as String,
+            );
+            return current;
+          }
+          throw const ApiFailure('Session changed', 401);
+        }
+        if (!_sameSession(previous, access)) {
+          throw const ApiFailure('Session organization changed', 401);
+        }
+        await _writeTokens(tokens);
+        return access;
+      });
     } catch (failure) {
       final unauthorized = switch (failure) {
         DioException(:final response) => response?.statusCode == 401,
         ApiFailure(:final status) => status == 401,
         _ => false,
       };
-      if (unauthorized && await storage.read(key: 'accessToken') == previous) {
-        await clearTokens();
-        onSessionExpired?.call();
+      if (unauthorized) {
+        final expired = await _serializeTokenWrite(() async {
+          if (await storage.read(key: 'accessToken') != previous) return false;
+          await _deleteTokens();
+          return true;
+        });
+        if (expired) onSessionExpired?.call();
       }
       rethrow;
     }
   }
 
-  Future<void> saveTokens(Map<String, dynamic> tokens) async {
+  Future<void> saveTokens(Map<String, dynamic> tokens) =>
+      _serializeTokenWrite(() => _writeTokens(tokens));
+
+  Future<void> _writeTokens(Map<String, dynamic> tokens) async {
     final access = tokens['accessToken'] as String?;
-    _cachedAccessToken = access;
-    await storage.write(
-      key: 'accessToken',
-      value: access,
-    );
-    if (tokens['refreshToken'] != null) {
-      await storage.write(
-        key: 'refreshToken',
-        value: tokens['refreshToken'] as String,
-      );
+    if (tokens['refreshToken'] case final String refresh) {
+      await storage.write(key: 'refreshToken', value: refresh);
     }
+    await storage.write(key: 'accessToken', value: access);
+    _cachedAccessToken = access;
   }
 
-  Future<void> clearTokens() async {
+  Future<void> clearTokens() => _serializeTokenWrite(_deleteTokens);
+
+  Future<void> _deleteTokens() async {
     _cachedAccessToken = null;
     await storage.delete(key: 'accessToken');
     await storage.delete(key: 'refreshToken');

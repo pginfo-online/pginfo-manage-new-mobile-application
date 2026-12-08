@@ -12,6 +12,14 @@ class HomeHeader extends ConsumerWidget {
   const HomeHeader({super.key, required this.contentWidth});
   final double contentWidth;
 
+  void _openExplore(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/explore', extra: ScreenSwipeDirection.right);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(selectedPropertyProvider);
@@ -24,13 +32,7 @@ class HomeHeader extends ConsumerWidget {
       value: SystemUiOverlayStyle.light,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: dark
-                ? const [PgTheme.darkHeader, PgTheme.darkCanvas]
-                : const [Color(0xff4a2d4b), PgTheme.brandStrong],
-          ),
+          gradient: PgTheme.headerGradient(context),
           border: dark
               ? const Border(
                   bottom: BorderSide(color: PgTheme.darkOutlineVariant),
@@ -88,46 +90,50 @@ class HomeHeader extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        Tooltip(
-                          message: 'Explore listings',
-                          child: FilledButton.tonalIcon(
-                            onPressed: () {
-                              if (context.canPop()) {
-                                context.pop();
-                              } else {
-                                context.go(
-                                  '/explore',
-                                  extra: ScreenSwipeDirection.right,
-                                );
-                              }
-                            },
-                            style: FilledButton.styleFrom(
-                              backgroundColor: dark
-                                  ? Theme.of(context).colorScheme.primaryContainer
-                                  : Colors.white.withValues(alpha: 0.18),
-                              foregroundColor: dark
-                                  ? Theme.of(context).colorScheme.onPrimaryContainer
-                                  : Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
+                        if (MediaQuery.sizeOf(context).width < 360 ||
+                            MediaQuery.textScalerOf(context).scale(14) > 23)
+                          IconButton(
+                            tooltip: 'Explore listings',
+                            color: Colors.white,
+                            icon: const Icon(Icons.travel_explore_rounded),
+                            onPressed: () => _openExplore(context),
+                          )
+                        else
+                          Tooltip(
+                            message: 'Explore listings',
+                            child: FilledButton.tonalIcon(
+                              onPressed: () => _openExplore(context),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: dark
+                                    ? Theme.of(context)
+                                          .colorScheme
+                                          .primaryContainer
+                                    : Colors.white.withValues(alpha: 0.18),
+                                foregroundColor: dark
+                                    ? Theme.of(context)
+                                          .colorScheme
+                                          .onPrimaryContainer
+                                    : Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                minimumSize: const Size(0, 38),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
                               ),
-                              minimumSize: const Size(0, 38),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
+                              icon: const Icon(
+                                Icons.travel_explore_rounded,
+                                size: 16,
                               ),
-                            ),
-                            icon: const Icon(
-                              Icons.travel_explore_rounded,
-                              size: 16,
-                            ),
-                            label: const Text(
-                              'User',
-                              style: TextStyle(fontWeight: FontWeight.w700),
+                              label: const Text(
+                                'User',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
                             ),
                           ),
-                        ),
                         const SizedBox(width: 2),
                         IconButton(
                           color: Colors.white,

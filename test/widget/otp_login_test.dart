@@ -145,7 +145,7 @@ void main() {
         'mobile': _mobile,
         'purpose': 'LOGIN',
       });
-      expect(find.text('Code sent to +91 ******3210'), findsOneWidget);
+      expect(find.text('Sent to +91 ******3210'), findsOneWidget);
       expect(
         tester
             .widget<TextField>(
@@ -186,8 +186,8 @@ void main() {
     await _openLogin(tester, adapter);
     await _tap(tester, 'Use a number from this device');
     await _tap(tester, 'Get me in');
-    await tester.enterText(_field('Your name'), 'Asha Kulkarni');
-    await _tap(tester, 'Property Manager');
+    await tester.enterText(_field('Full name'), 'Asha Kulkarni');
+    await _tap(tester, 'Manager');
     expect(
       tester.widget<TextFormField>(_field('Mobile number')).controller?.text,
       _mobile,

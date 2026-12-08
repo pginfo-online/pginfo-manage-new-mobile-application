@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/di/providers.dart';
 import '../../../core/design_system/theme.dart';
 import '../../../shared/components/common.dart';
+import '../../../shared/components/tab_scaffold.dart';
 import '../../../shared/models/models.dart';
 
 const _green = PgTheme.positive, _red = PgTheme.negative;
@@ -87,66 +87,33 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   @override
   Widget build(BuildContext context) {
     final selected = ref.watch(selectedPropertyProvider);
-    final name = selected == null
-        ? 'All properties'
-        : ref.watch(dashboardPropertyNameProvider(selected)).asData?.value ??
-              'Property';
-    return DefaultTabController(
-      length: 5,
-      child: Scaffold(
-        backgroundColor: Theme.of(context).brightness == Brightness.dark
-            ? PgTheme.darkCanvas
-            : PgTheme.analyticsCanvas,
-        appBar: AppBar(
-          title: InkWell(
-            onTap: () => context.push('/properties/select'),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(child: Text(name, overflow: TextOverflow.ellipsis)),
-                const Icon(Icons.keyboard_arrow_down),
-              ],
-            ),
+    return PgTabScaffold(
+      title: 'Analytics',
+      labels: const [
+        "Bird's Eye View",
+        'Financials',
+        'Occupancy',
+        'Tenants',
+        'Issues',
+      ],
+      showBack: Navigator.of(context).canPop(),
+      allowPageSwipe: true,
+      children: [
+        Consumer(builder: (context, ref, _) => _birds(ref, selected)),
+        for (final buildTab in [_financial, _occupancy, _tenants, _issues])
+          Consumer(
+            builder: (context, ref, _) {
+              final provider = dashboardPeriodProvider((
+                propertyId: selected,
+                month: period.month,
+                year: period.year,
+                fy: fy,
+              ));
+              final value = ref.watch(provider);
+              return _async(value, buildTab, () => ref.invalidate(provider));
+            },
           ),
-          bottom: const TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            indicatorColor: Colors.white,
-            indicatorWeight: 3,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            tabs: [
-              Tab(text: "Bird's Eye View"),
-              Tab(text: 'Financials'),
-              Tab(text: 'Occupancy'),
-              Tab(text: 'Tenants'),
-              Tab(text: 'Issues'),
-            ],
-          ),
-        ),
-        body: TabBarView(
-          children: [
-            Consumer(builder: (context, ref, _) => _birds(ref, selected)),
-            for (final buildTab in [_financial, _occupancy, _tenants, _issues])
-              Consumer(
-                builder: (context, ref, _) {
-                  final provider = dashboardPeriodProvider((
-                    propertyId: selected,
-                    month: period.month,
-                    year: period.year,
-                    fy: fy,
-                  ));
-                  final value = ref.watch(provider);
-                  return _async(
-                    value,
-                    buildTab,
-                    () => ref.invalidate(provider),
-                  );
-                },
-              ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 
@@ -382,8 +349,16 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
               PgTheme.warningFg(context),
             ),
             _line('$window Profit', _r(f, 'monthProfitPaise'), _green),
-            _line('Potential Rent', _r(f, 'potentialRentPaise'), colors.primary),
-            _line('Active Tenants', '${_n(op, 'activeTenants')}', colors.primary),
+            _line(
+              'Potential Rent',
+              _r(f, 'potentialRentPaise'),
+              colors.primary,
+            ),
+            _line(
+              'Active Tenants',
+              '${_n(op, 'activeTenants')}',
+              colors.primary,
+            ),
             _line(
               'Notice Period Tenants',
               '${_n(op, 'noticePeriodTenants')}',

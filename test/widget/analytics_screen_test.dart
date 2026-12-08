@@ -103,7 +103,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-    expect(scaffold.backgroundColor, PgTheme.darkCanvas);
+    expect(
+      scaffold.backgroundColor ??
+          Theme.of(tester.element(find.byType(Scaffold)))
+              .scaffoldBackgroundColor,
+      PgTheme.darkCanvas,
+    );
     expect(find.text('Vanaliika'), findsOneWidget);
     await tester.drag(find.byType(TabBarView), const Offset(-320, 0));
     await tester.pumpAndSettle();

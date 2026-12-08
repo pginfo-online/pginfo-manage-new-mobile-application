@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/di/providers.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/components/common.dart';
+import '../../../shared/components/tab_scaffold.dart';
 
 const _days = [
   'Monday',
@@ -48,72 +49,133 @@ final _canEdit = FutureProvider.autoDispose<bool>((ref) async {
   }.contains(readAccessTokenClaims(token)?['orgRole']);
 });
 
-class PropertyFoodMenu extends ConsumerWidget {
+class PropertyFoodMenu extends ConsumerStatefulWidget {
   const PropertyFoodMenu({super.key, required this.propertyId});
   final String propertyId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final provider = _mealSchedule(propertyId);
-    final canEdit = ref.watch(_canEdit).asData?.value == true;
-    return PgAsync(
-      value: ref.watch(provider),
-      retry: () => ref.invalidate(provider),
-      data: (data) => ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 84),
-        itemCount: _days.length + 1,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return ListTile(
-              contentPadding: const EdgeInsets.only(bottom: 8),
-              title: Text(
-                'Weekly menu',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              subtitle: const Text('Breakfast, lunch and dinner'),
-              trailing: canEdit
-                  ? TextButton(
-                      onPressed: () async {
-                        final saved = await showModalBottomSheet<bool>(
-                          context: context,
-                          isScrollControlled: true,
-                          useSafeArea: true,
-                          showDragHandle: true,
-                          builder: (_) => _MenuEditor(
-                            propertyId: propertyId,
-                            schedule: data,
-                          ),
-                        );
-                        if (context.mounted && saved == true) {
-                          ref.invalidate(provider);
-                        }
-                      },
-                      child: const Text('Edit menu'),
-                    )
-                  : null,
-            );
-          }
+  ConsumerState<PropertyFoodMenu> createState() => _PropertyFoodMenuState();
+}
 
-          final day = data.days[index - 1];
-          return PgCard(
-            padding: EdgeInsets.zero,
-            child: ExpansionTile(
-              title: Text(_days[index - 1]),
-              subtitle: day.values.every((value) => value.isEmpty)
-                  ? const Text('No meals planned')
-                  : null,
-              children: [
-                for (final meal in _meals.entries)
-                  ListTile(
-                    title: Text(meal.value),
-                    subtitle: Text(
-                      day[meal.key]?.isNotEmpty == true ? day[meal.key]! : '—',
-                    ),
-                  ),
-              ],
+class _PropertyFoodMenuState extends ConsumerState<PropertyFoodMenu> {
+  String _search = '';
+  Map<String, String> _filters = {};
+
+  Future<void> _filter() async {
+    final values = await openPgFilters(
+      context,
+      title: 'Filter menu',
+      values: _filters,
+      groups: {
+        'day': (title: 'Day', options: {for (final day in _days) day: day}),
+        'meal': (title: 'Meal', options: _meals),
+      },
+    );
+    if (mounted && values != null) setState(() => _filters = values);
+  }
+
+  Future<void> _edit(_MealSchedule schedule) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) =>
+          _MenuEditor(propertyId: widget.propertyId, schedule: schedule),
+    );
+    if (mounted && saved == true) {
+      ref.invalidate(_mealSchedule(widget.propertyId));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = _mealSchedule(widget.propertyId);
+    final canEdit = ref.watch(_canEdit).asData?.value == true;
+    final mealType = _filters['meal'];
+    final dayFilter = _filters['day'];
+    return RefreshIndicator(
+      onRefresh: () async {
+        await ref.refresh(provider.future).then<void>((_) {});
+      },
+      child: ListView(
+        key: const PageStorageKey('property-food'),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: [
+          SearchField(
+            hint: 'Search meals or days',
+            onChanged: (value) =>
+                setState(() => _search = value.trim().toLowerCase()),
+            trailing: PgFilterButton(
+              label: 'Filter menu',
+              active: _filters.isNotEmpty,
+              onPressed: _filter,
             ),
-          );
-        },
+          ),
+          const SizedBox(height: 8),
+          PgAsync(
+            value: ref.watch(provider),
+            retry: () => ref.invalidate(provider),
+            placeholder: const PgSkeleton(height: 72),
+            data: (data) {
+              final days = [
+                for (final (index, day) in data.days.indexed)
+                  if (index < _days.length &&
+                      (dayFilter == null || _days[index] == dayFilter) &&
+                      (_search.isEmpty ||
+                          _days[index].toLowerCase().contains(_search) ||
+                          day.entries.any(
+                            (entry) =>
+                                (mealType == null || entry.key == mealType) &&
+                                entry.value.toLowerCase().contains(_search),
+                          )))
+                    (_days[index], day),
+              ];
+              return Column(
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Weekly menu'),
+                    trailing: canEdit
+                        ? TextButton(
+                            onPressed: () => _edit(data),
+                            child: const Text('Edit menu'),
+                          )
+                        : null,
+                  ),
+                  if (days.isEmpty)
+                    const ListTile(title: Text('No meals found')),
+                  for (final (label, day) in days)
+                    PgCard(
+                      key: ValueKey(label),
+                      padding: EdgeInsets.zero,
+                      child: ExpansionTile(
+                        key: PageStorageKey(label),
+                        title: Text(label),
+                        subtitle: day.values.every((value) => value.isEmpty)
+                            ? const Text('No meals planned')
+                            : null,
+                        children: [
+                          for (final meal in _meals.entries)
+                            if (mealType == null || meal.key == mealType)
+                              ListTile(
+                                title: Text(meal.value),
+                                subtitle: Text(
+                                  day[meal.key]?.isNotEmpty == true
+                                      ? day[meal.key]!
+                                      : '—',
+                                ),
+                              ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
       ),
     );
   }

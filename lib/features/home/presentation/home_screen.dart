@@ -86,16 +86,11 @@ class ProfileScreen extends ConsumerWidget {
   final bool swipeToClose;
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: const PgHeader(title: 'Profile & settings'),
+    appBar: const PgHeader(title: 'User Profile', showLogo: true),
     body: ScreenSwipe(
       onRight: swipeToClose ? () async => context.pop() : null,
       child: ListView(
         children: [
-          ListTile(
-            leading: const Icon(Icons.apartment_outlined),
-            title: const Text('Switch property'),
-            onTap: () => context.push('/properties/select'),
-          ),
           ListTile(
             leading: const Icon(Icons.business_outlined),
             title: const Text('Switch organization'),

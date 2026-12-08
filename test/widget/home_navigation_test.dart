@@ -6,6 +6,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/app/app.dart';
 import 'package:mobile/app/di/providers.dart';
+import 'package:mobile/core/design_system/theme.dart';
+import 'package:mobile/features/all/presentation/all_screen.dart';
+import 'package:mobile/shared/components/tab_scaffold.dart';
 import 'package:mobile/shared/models/models.dart';
 
 final _overview = find.byKey(const ValueKey('home-overview'));
@@ -98,6 +101,35 @@ Future<void> _openHome(
 }
 
 void main() {
+  testWidgets('All uses the main tab header colors in both themes', (
+    tester,
+  ) async {
+    await _openHome(tester);
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+
+    final header = find.descendant(
+      of: find.byType(AllScreen),
+      matching: find.byType(AppBar),
+    );
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      await tester.pumpAndSettle();
+
+      final scheme = PgTheme.build(brightness).colorScheme;
+      final appBar = tester.widget<AppBar>(header);
+      expect(
+        appBar.backgroundColor,
+        brightness == Brightness.light
+            ? PgTheme.lightMainHeader
+            : scheme.surface,
+      );
+      expect(appBar.foregroundColor, scheme.onSurface);
+      expect(appBar.title, isA<PgToolbarTitle>());
+      expect(find.text('Search shortcuts'), findsOneWidget);
+    }
+  });
+
   testWidgets(
     'Home preserves search, refresh and both navigation swipes in dark mode',
     (tester) async {
@@ -142,7 +174,7 @@ void main() {
       expect(_search, findsOneWidget);
       await tester.drag(_overview, const Offset(-150, 0));
       await tester.pumpAndSettle();
-      expect(find.text('Profile & settings'), findsOneWidget);
+      expect(find.text('User Profile'), findsOneWidget);
       await tester.drag(find.byType(ListView), const Offset(150, 0));
       await tester.pumpAndSettle();
       expect(_search, findsOneWidget);
