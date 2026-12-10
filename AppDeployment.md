@@ -14,3 +14,17 @@ open ios/Runner.xcworkspace
 
 ### PLAYSTORE UPDATE GUIDE
 
+1) 
+In pubspec.yaml, update the version and build number, for example:
+version: 1.0.6+34
+
+2) From the project root, build the release bundle:
+
+flutter clean
+flutter pub get
+
+flutter build appbundle --release --dart-define=API_BASE_URL=https://api.payindia.studio/api/v1
+
+3) Find the generated file here:
+
+build\app\outputs\bundle\release\app-release.aab
