@@ -88,23 +88,35 @@ class _ReleaseGateState extends ConsumerState<ReleaseGate>
       return effectiveAction;
     }
 
+    final minVersionComparison = appVersion.isNotEmpty && minVersion.isNotEmpty
+        ? _compareSemver(appVersion, minVersion)
+        : 0;
     final belowMinBuild = appBuild > 0 && appBuild < minBuild;
-    final belowMinVersion =
-        appVersion.isNotEmpty &&
-        minVersion.isNotEmpty &&
-        _compareSemver(appVersion, minVersion) < 0;
+    final belowMinimum =
+        (appVersion.isNotEmpty && minVersion.isNotEmpty &&
+            minVersionComparison < 0) ||
+        (appVersion.isNotEmpty &&
+            minVersion.isNotEmpty &&
+            minVersionComparison == 0 &&
+            belowMinBuild) ||
+        belowMinBuild;
 
-    if (belowMinBuild || belowMinVersion) {
+    if (belowMinimum) {
       return 'mandatory';
     }
 
-    final belowLatestBuild = appBuild > 0 && appBuild < latestBuild;
-    final belowLatestVersion =
-        appVersion.isNotEmpty &&
-        latestVersion.isNotEmpty &&
-        _compareSemver(appVersion, latestVersion) < 0;
+    final latestVersionComparison =
+        appVersion.isNotEmpty && latestVersion.isNotEmpty
+            ? _compareSemver(appVersion, latestVersion)
+            : 0;
+    final belowLatest = appVersion.isNotEmpty && latestVersion.isNotEmpty
+        ? latestVersionComparison < 0 ||
+            (latestVersionComparison == 0 &&
+                appBuild > 0 &&
+                appBuild < latestBuild)
+        : appBuild > 0 && appBuild < latestBuild;
 
-    if (belowLatestBuild || belowLatestVersion) {
+    if (belowLatest) {
       return rawMode;
     }
     return 'off';

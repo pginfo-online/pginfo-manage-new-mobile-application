@@ -67,6 +67,7 @@ class ApiClient {
           final public =
               options.path.startsWith('/auth/otp/') ||
               options.path.startsWith('/mobile/releases/') ||
+              options.path == '/support/resources' ||
               options.path.startsWith('/listings/dining/') ||
               options.path == '/auth/logout';
           if (!public) {
@@ -134,6 +135,11 @@ class ApiClient {
             }
             final request = error.requestOptions;
             request.extra['retried'] = true;
+            if (request.data case final FormData form) {
+              request.data = form.clone();
+              request.headers.remove(Headers.contentLengthHeader);
+              request.headers.remove(Headers.contentTypeHeader);
+            }
             request.headers['Authorization'] = 'Bearer $access';
             handler.resolve(await dio.fetch<dynamic>(request));
           } on DioException catch (failure) {
@@ -290,6 +296,17 @@ class ApiClient {
               : null,
         ),
       );
+  Future<dynamic> postMultipart(String path, FormData data) => _request(
+    () => dio.post<dynamic>(
+      path,
+      data: data,
+      options: Options(
+        sendTimeout: const Duration(seconds: 90),
+        receiveTimeout: const Duration(seconds: 90),
+      ),
+    ),
+  );
+
   Future<dynamic> upload(
     String path, {
     required String filePath,

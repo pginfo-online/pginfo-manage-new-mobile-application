@@ -6,6 +6,7 @@ import '../../core/design_system/theme.dart';
 import '../../shared/components/common.dart';
 import '../../shared/components/screen_swipe.dart';
 import 'listings_models.dart';
+import '../support/support_widgets.dart';
 
 class ExploreScreen extends ConsumerStatefulWidget {
   const ExploreScreen({super.key});
@@ -284,14 +285,17 @@ class _ExploreHeader extends StatelessWidget {
     final dark = theme.brightness == Brightness.dark;
     final headerBg = dark ? PgTheme.darkHeader : PgTheme.brand;
     final fg = dark ? scheme.onSurface : Colors.white;
+    final compact = MediaQuery.sizeOf(context).width < 380;
 
     return Container(
       color: headerBg,
       child: SafeArea(
         bottom: false,
         child: Container(
-          height: 62,
-          padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+          constraints: const BoxConstraints(minHeight: 62),
+          padding: compact
+              ? const EdgeInsets.fromLTRB(10, 6, 10, 6)
+              : const EdgeInsets.fromLTRB(16, 6, 12, 6),
           decoration: BoxDecoration(
             border: dark
                 ? Border(
@@ -303,8 +307,8 @@ class _ExploreHeader extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const PgLogo(size: 38),
-              const SizedBox(width: 10),
+              PgLogo(size: compact ? 32 : 38),
+              SizedBox(width: compact ? 6 : 10),
               Expanded(
                 child: InkWell(
                   onTap: onCityTap,
@@ -315,11 +319,14 @@ class _ExploreHeader extends StatelessWidget {
                       vertical: 4,
                     ),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'PgInfo',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w800,
                             height: 1.05,
@@ -358,28 +365,17 @@ class _ExploreHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              FilledButton.tonalIcon(
-                onPressed: onManageTap,
-                style: FilledButton.styleFrom(
-                  backgroundColor: dark
-                      ? scheme.primaryContainer
-                      : Colors.white.withValues(alpha: 0.18),
-                  foregroundColor: dark
-                      ? scheme.onPrimaryContainer
-                      : Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  minimumSize: const Size(0, 40),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: compact ? 96 : 132),
+                child: SupportHeaderAction(foreground: fg),
+              ),
+              const SizedBox(width: 4),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: compact ? 84 : 108),
+                child: PgPanelSwitchButton(
+                  label: 'Manage',
+                  onPressed: onManageTap,
                 ),
-                icon: const Icon(Icons.dashboard_customize_outlined, size: 16),
-                label: const Text('Manage'),
               ),
             ],
           ),
@@ -647,10 +643,12 @@ class _BuffetSpotlightCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          'Buffets & Dining',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
+                        Flexible(
+                          child: Text(
+                            'Buffets & Dining',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -739,12 +737,14 @@ class _CategoryHighlightCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    label,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: accentColor,
-                      letterSpacing: 0.4,
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: accentColor,
+                        letterSpacing: 0.4,
+                      ),
                     ),
                   ),
                   Icon(Icons.north_east, size: 16, color: accentColor),

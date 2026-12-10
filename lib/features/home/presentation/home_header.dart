@@ -7,6 +7,7 @@ import '../../../app/di/providers.dart';
 import '../../../shared/components/common.dart';
 import '../../../shared/components/screen_swipe.dart' show ScreenSwipeDirection;
 import '../../../core/design_system/theme.dart';
+import '../../support/support_widgets.dart';
 
 class HomeHeader extends ConsumerWidget {
   const HomeHeader({super.key, required this.contentWidth});
@@ -28,6 +29,7 @@ class HomeHeader extends ConsumerWidget {
         : ref.watch(dashboardPropertyNameProvider(selected)).value ??
               'Select property';
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final compact = MediaQuery.sizeOf(context).width < 380;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: DecoratedBox(
@@ -49,14 +51,16 @@ class HomeHeader extends ConsumerWidget {
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: contentWidth + 32),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 12, 14),
+                padding: compact
+                    ? const EdgeInsets.fromLTRB(10, 6, 10, 14)
+                    : const EdgeInsets.fromLTRB(16, 6, 12, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
                       children: [
-                        const PgLogo(size: 38),
-                        const SizedBox(width: 8),
+                        PgLogo(size: compact ? 32 : 38),
+                        SizedBox(width: compact ? 4 : 8),
                         Expanded(
                           child: TextButton(
                             style: TextButton.styleFrom(
@@ -90,56 +94,24 @@ class HomeHeader extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        if (MediaQuery.sizeOf(context).width < 360 ||
-                            MediaQuery.textScalerOf(context).scale(14) > 23)
-                          IconButton(
-                            tooltip: 'Explore listings',
-                            color: Colors.white,
-                            icon: const Icon(Icons.travel_explore_rounded),
-                            onPressed: () => _openExplore(context),
-                          )
-                        else
-                          Tooltip(
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: compact ? 90 : 132,
+                          ),
+                          child: const SupportHeaderAction(),
+                        ),
+                        const SizedBox(width: 2),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: compact ? 62 : 88,
+                          ),
+                          child: Tooltip(
                             message: 'Explore listings',
-                            child: FilledButton.tonalIcon(
+                            child: PgPanelSwitchButton(
+                              label: 'User',
                               onPressed: () => _openExplore(context),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: dark
-                                    ? Theme.of(context)
-                                          .colorScheme
-                                          .primaryContainer
-                                    : Colors.white.withValues(alpha: 0.18),
-                                foregroundColor: dark
-                                    ? Theme.of(context)
-                                          .colorScheme
-                                          .onPrimaryContainer
-                                    : Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                minimumSize: const Size(0, 38),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.travel_explore_rounded,
-                                size: 16,
-                              ),
-                              label: const Text(
-                                'User',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
                             ),
                           ),
-                        const SizedBox(width: 2),
-                        IconButton(
-                          color: Colors.white,
-                          tooltip: 'Profile and settings',
-                          onPressed: () => context.push('/profile'),
-                          icon: const Icon(Icons.person_outline),
                         ),
                         IconButton(
                           color: Colors.white,

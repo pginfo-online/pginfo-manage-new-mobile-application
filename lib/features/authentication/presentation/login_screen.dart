@@ -22,7 +22,10 @@ class _LoginState extends ConsumerState<LoginScreen> {
   Future<void> _finishAuthentication(String? panel) async {
     if (!mounted) return;
     final router = GoRouter.of(context);
-    final destination = panel ?? widget.destination;
+    final isSupport = Uri.parse(widget.destination).path == '/explore/support';
+    final destination = isSupport
+        ? widget.destination
+        : panel ?? widget.destination;
     ref.invalidate(sessionProvider);
     await ref.read(sessionProvider.future);
     router.go(destination);

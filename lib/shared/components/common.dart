@@ -58,6 +58,40 @@ class PgHeader extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+class PgPanelSwitchButton extends StatelessWidget {
+  const PgPanelSwitchButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    return FilledButton.tonal(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: dark
+            ? scheme.primaryContainer
+            : Colors.white.withValues(alpha: 0.18),
+        foregroundColor: dark ? scheme.onPrimaryContainer : Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        minimumSize: const Size(48, 40),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        shape: const StadiumBorder(),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+      ),
+    );
+  }
+}
+
 class PgSkeleton extends StatelessWidget {
   const PgSkeleton({super.key, required this.height, this.width});
   final double height;

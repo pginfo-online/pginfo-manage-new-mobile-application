@@ -32,9 +32,23 @@ import '../features/tenants/presentation/tenant_screens.dart';
 import '../features/tenants/presentation/add_tenant_screen.dart';
 import '../features/all/presentation/all_screen.dart';
 import '../features/all/presentation/action_screen.dart';
+import '../features/support/support_data.dart';
+import '../features/support/support_library.dart';
+import '../features/support/support_screen.dart';
+import '../features/support/support_widgets.dart';
 
 String loginDestination(GoRouterState state) {
   final target = state.uri.queryParameters['next'];
+  if (target == supportPath) {
+    final action = state.uri.queryParameters['supportAction'];
+    if (!const {'issue', 'demo', 'tickets'}.contains(action)) {
+      return supportPath;
+    }
+    return Uri(
+      path: supportPath,
+      queryParameters: {'action': action},
+    ).toString();
+  }
   if (const {
     '/explore/account',
     '/listings/new',
@@ -118,6 +132,43 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: supportPath,
+        pageBuilder: (context, state) => _supportPage(
+          context,
+          state,
+          SupportScreen(initialAction: state.uri.queryParameters['action']),
+        ),
+      ),
+      GoRoute(
+        path: '$supportPath/tutorials',
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          const SupportLibraryScreen(kind: SupportResourceKind.tutorial),
+        ),
+      ),
+      GoRoute(
+        path: '$supportPath/faqs',
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          const SupportLibraryScreen(kind: SupportResourceKind.faq),
+        ),
+      ),
+      GoRoute(
+        path: '$supportPath/updates',
+        pageBuilder: (context, state) =>
+            _smoothPage(context, state, const SupportUpdatesScreen()),
+      ),
+      GoRoute(
+        path: '$supportPath/tickets/:id',
+        pageBuilder: (context, state) => _smoothPage(
+          context,
+          state,
+          SupportTicketScreen(id: state.pathParameters['id']!),
+        ),
       ),
       GoRoute(
         path: '/explore/search',
@@ -352,7 +403,9 @@ final routerProvider = Provider<GoRouter>((ref) {
     final session = ref.read(sessionProvider).value;
     final path =
         router.routerDelegate.currentConfiguration.lastOrNull?.matchedLocation;
-    if (path == null || path == '/profile') return;
+    if (path == null || path == '/profile' || path.startsWith(supportPath)) {
+      return;
+    }
     if (session == null || path == '/login') return;
     final panel = path.startsWith('/explore') || path.startsWith('/listings')
         ? '/explore'
@@ -371,6 +424,47 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
+
+Page<void> _supportPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) {
+  if (MediaQuery.disableAnimationsOf(context)) {
+    return NoTransitionPage(key: state.pageKey, child: child);
+  }
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 300),
+    reverseTransitionDuration: const Duration(milliseconds: 220),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final reveal = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+      return FadeTransition(
+        opacity: reveal,
+        child: AnimatedBuilder(
+          animation: reveal,
+          child: child,
+          builder: (context, child) =>
+              ClipRect(clipper: _SupportReveal(reveal.value), child: child),
+        ),
+      );
+    },
+  );
+}
+
+class _SupportReveal extends CustomClipper<Rect> {
+  const _SupportReveal(this.progress);
+  final double progress;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(size.width * (1 - progress), 0, size.width, size.height);
+
+  @override
+  bool shouldReclip(_SupportReveal oldClipper) =>
+      oldClipper.progress != progress;
+}
 
 Page<void> _smoothPage(
   BuildContext context,

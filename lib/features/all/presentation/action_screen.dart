@@ -18,6 +18,7 @@ import '../../../core/network/api_client.dart';
 import '../../../shared/components/common.dart';
 import '../../../shared/models/models.dart';
 import '../../tenants/presentation/tenant_skeleton.dart';
+import '../../support/support_widgets.dart';
 
 class ActionScreen extends ConsumerStatefulWidget {
   const ActionScreen({
@@ -1419,6 +1420,14 @@ class _NotificationsScreen extends ConsumerWidget {
       builder: (context, snap) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          PgCard(
+            child: ListTile(
+              leading: const Icon(Icons.support_agent_rounded),
+              title: const Text('Support updates'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push('$supportPath/updates'),
+            ),
+          ),
           if (snap.hasError) Text(snap.error.toString()),
           if (!snap.hasData && !snap.hasError)
             const Center(child: CircularProgressIndicator()),
