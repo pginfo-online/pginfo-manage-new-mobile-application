@@ -4,7 +4,7 @@
 
 2) 
 flutter pub get
-flutter build ios --release --build-name=1.0.4 --build-number=33
+flutter build ios --release --build-name=1.0.6 --build-number=6
 
 
 3) 
