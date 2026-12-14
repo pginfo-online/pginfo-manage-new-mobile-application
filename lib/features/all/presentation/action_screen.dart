@@ -1,5 +1,8 @@
 import 'package:mobile/shared/components/pg_toast.dart';
+
 import 'dart:io';
+
+import 'package:intl/intl.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,6 +48,9 @@ class _ActionState extends ConsumerState<ActionScreen> {
   String recordStatus = 'NEW';
   DateTime date = DateTime.now();
   bool busy = false;
+  DateTime? visit;
+  bool leadReady = false;
+  Object? leadError;
   bool profileReady = false;
   Object? profileError;
   bool sendWhatsappReminder = true;
@@ -93,31 +99,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
       });
     }
     if (widget.name == 'lead' && widget.query['id'] != null) {
-      Future.microtask(() async {
-        try {
-          final lead = await ref
-              .read(operationsViewModelProvider)
-              .lead(widget.query['id']!);
-          if (!mounted) return;
-          for (final key in [
-            'name',
-            'mobile',
-            'email',
-            'sharingPreference',
-            'source',
-            'notes',
-          ]) {
-            field(key).text = '${lead[key] ?? ''}';
-          }
-          if (lead['budget'] != null) {
-            field('budget').text = ((lead['budget'] as num) / 100)
-                .toStringAsFixed(2);
-          }
-          setState(() => recordStatus = lead['status'] as String? ?? 'NEW');
-        } catch (e) {
-          if (mounted) showError(context, e);
-        }
-      });
+      Future.microtask(loadLead);
     }
     if (widget.name == 'staff' && widget.query['id'] != null) {
       Future.microtask(() async {
@@ -318,6 +300,66 @@ class _ActionState extends ConsumerState<ActionScreen> {
       label: Text(formAttachment?.name ?? label),
     ),
   );
+  Future<void> loadLead() async {
+    if (!mounted) return;
+    setState(() => leadError = null);
+
+    try {
+      final lead = await ref
+          .read(operationsViewModelProvider)
+          .lead(widget.query['id']!);
+      if (!mounted) return;
+      for (final key in [
+        'name',
+        'mobile',
+        'email',
+        'sharingPreference',
+        'source',
+        'notes',
+      ]) {
+        field(key).text = '${lead[key] ?? ''}';
+      }
+      if (lead['budget'] != null) {
+        field('budget').text = ((lead['budget'] as num) / 100).toStringAsFixed(
+          2,
+        );
+      }
+      setState(() {
+        recordStatus = lead['status'] as String? ?? 'NEW';
+        visit = DateTime.tryParse('${lead["visitScheduledAt"]}')?.toLocal();
+        leadReady = true;
+      });
+    } catch (e) {
+      if (mounted) setState(() => leadError = e);
+    }
+  }
+
+  Future<void> pickVisit() async {
+    final initial = visit ?? DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2200),
+    );
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+    );
+    if (time != null && mounted) {
+      setState(
+        () => visit = DateTime(
+          day.year,
+          day.month,
+          day.day,
+          time.hour,
+          time.minute,
+        ),
+      );
+    }
+  }
+
   Future<void> save() async {
     if (!form.currentState!.validate()) return;
     final repo = ref.read(operationsViewModelProvider),
@@ -405,6 +447,8 @@ class _ActionState extends ConsumerState<ActionScreen> {
             throw const ApiFailure('Choose a property', null);
           }
           final leadBody = <String, dynamic>{
+            if (visit != null || widget.query['id'] != null)
+              'visitScheduledAt': visit?.toUtc().toIso8601String(),
             'name': field('name').text.trim(),
             'mobile': field('mobile').text.trim(),
             if (field('email').text.trim().isNotEmpty)
@@ -490,9 +534,9 @@ class _ActionState extends ConsumerState<ActionScreen> {
             'propertyId': ?property,
           });
           if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(pgToast(ToastKind.success, content: Text('Bank details saved')));
+            ScaffoldMessenger.of(context).showSnackBar(
+              pgToast(ToastKind.success, content: Text('Bank details saved')),
+            );
             if (widget.onSaved != null) {
               widget.onSaved!();
             } else {
@@ -568,8 +612,16 @@ class _ActionState extends ConsumerState<ActionScreen> {
           return;
       }
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(pgToast(ToastKind.success, content: Text(widget.name == 'edit-tenant' ? 'Tenant updated' : 'Saved successfully')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          pgToast(
+            ToastKind.success,
+            content: Text(
+              widget.name == 'edit-tenant'
+                  ? 'Tenant updated'
+                  : 'Saved successfully',
+            ),
+          ),
+        );
         if (widget.onSaved != null) {
           widget.onSaved!();
         } else {
@@ -654,8 +706,35 @@ class _ActionState extends ConsumerState<ActionScreen> {
         );
         break;
       case 'lead':
+        if (widget.query['id'] != null && !leadReady) {
+          content = leadError == null
+              ? const Center(child: CircularProgressIndicator())
+              : TextButton(
+                  onPressed: loadLead,
+                  child: const Text('Could not load lead. Retry'),
+                );
+          break;
+        }
         content = Column(
           children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event_outlined),
+              title: const Text('Scheduled visit'),
+              subtitle: Text(
+                visit == null
+                    ? 'Choose date and time'
+                    : DateFormat.yMMMd().add_jm().format(visit!),
+              ),
+              onTap: pickVisit,
+              trailing: visit == null
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear visit',
+                      onPressed: () => setState(() => visit = null),
+                      icon: const Icon(Icons.close),
+                    ),
+            ),
             input('name', 'Lead name'),
             input('mobile', 'Mobile', phone: true),
             input('email', 'Email', required: false),
@@ -956,7 +1035,12 @@ class _ActionState extends ConsumerState<ActionScreen> {
             content,
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: busy || (widget.name == 'edit-tenant' && !profileReady)
+              onPressed:
+                  busy ||
+                      (widget.name == 'lead' &&
+                          widget.query['id'] != null &&
+                          !leadReady) ||
+                      (widget.name == 'edit-tenant' && !profileReady)
                   ? null
                   : save,
               child: Text(
@@ -1033,7 +1117,9 @@ class _MessageState extends ConsumerState<_MessageScreen> {
               .read(operationsViewModelProvider)
               .resident(widget.residentId!)
               .then((resident) {
-                if (mounted && phone.text.isEmpty && resident.mobile.isNotEmpty) {
+                if (mounted &&
+                    phone.text.isEmpty &&
+                    resident.mobile.isNotEmpty) {
                   phone.text = resident.mobile;
                 }
                 return resident;
@@ -1189,7 +1275,8 @@ class _ReminderScreenState extends ConsumerState<_ReminderScreen> {
                                   as Map;
                           if (!mounted) return;
                           ScaffoldMessenger.of(this.context).showSnackBar(
-                            pgToast(ToastKind.info,
+                            pgToast(
+                              ToastKind.info,
                               content: Text(
                                 'WhatsApp: ${(result['whatsapp'] as Map?)?['accepted'] ?? 0} accepted. '
                                 'Email: ${(result['email'] as Map?)?['accepted'] ?? 0} accepted. '
@@ -1497,7 +1584,10 @@ class _ReceiptScreen extends ConsumerWidget {
                   );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      pgToast(ToastKind.success, content: Text('Receipt details copied')),
+                      pgToast(
+                        ToastKind.success,
+                        content: Text('Receipt details copied'),
+                      ),
                     );
                   }
                 } catch (error) {
@@ -1562,7 +1652,10 @@ class _ReportScreen extends ConsumerWidget {
                       await Clipboard.setData(ClipboardData(text: report));
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          pgToast(ToastKind.success, content: Text('CSV copied')),
+                          pgToast(
+                            ToastKind.success,
+                            content: Text('CSV copied'),
+                          ),
                         );
                       }
                     },

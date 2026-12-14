@@ -353,6 +353,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           context,
           state,
           AddTenantScreen(
+            lead: state.extra is Map<String, dynamic>
+                ? state.extra as Map<String, dynamic>
+                : null,
             initialRoomId: state.uri.queryParameters['roomId'],
             initialBedId: state.uri.queryParameters['bedId'],
           ),

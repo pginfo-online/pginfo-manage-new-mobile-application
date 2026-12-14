@@ -48,6 +48,7 @@ dependencies:
   path_provider: ^2.1.5
   sentry: 9.9.0
   pdf: ^3.13.1
+  qr: ^3.0.3
   printing: ^5.15.1
   geolocator: ^14.0.0
   package_info_plus: ^10.2.2

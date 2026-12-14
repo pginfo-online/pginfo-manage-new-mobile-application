@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../money/money_data.dart';
 import 'tenant_skeleton.dart';
+import 'tenant_qr.dart';
 import 'tenant_actions.dart' show AllocationPages, allocationRoomsProvider;
 
 import 'package:uuid/uuid.dart';
@@ -18,7 +19,13 @@ import '../../../shared/components/common.dart';
 import '../../../shared/models/models.dart';
 
 class AddTenantScreen extends ConsumerStatefulWidget {
-  const AddTenantScreen({super.key, this.initialRoomId, this.initialBedId});
+  const AddTenantScreen({
+    super.key,
+    this.initialRoomId,
+    this.initialBedId,
+    this.lead,
+  });
+  final Map<String, dynamic>? lead;
   final String? initialRoomId, initialBedId;
   @override
   ConsumerState<AddTenantScreen> createState() => _AddTenantState();
@@ -118,6 +125,13 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
     super.initState();
     tabs.addListener(_onTabChanged);
     propertyId = ref.read(selectedPropertyProvider);
+    if (widget.lead case final lead?) {
+      final parts = (lead['name'] as String).trim().split(RegExp(r'\s+'));
+      first.text = parts.first;
+      last.text = parts.skip(1).join(' ');
+      phone.text = lead['mobile'] as String;
+      propertyId = lead['propertyId'] as String;
+    }
     roomId = widget.initialRoomId;
     bedId = widget.initialBedId;
     if (roomId != null) unawaited(loadInitialRoom(roomId!));
@@ -525,6 +539,13 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
       if (!_validate(index)) return;
     }
     FocusScope.of(context).unfocus();
+    if (widget.lead != null && phone.text.trim() != widget.lead!['mobile']) {
+      showError(
+        context,
+        'Use the mobile number on the lead. Edit the lead first if it has changed.',
+      );
+      return;
+    }
     final property = propertyId!;
     final day = int.parse(dueDay.text.trim());
     final lock = int.parse(lockMonths.text.trim());
@@ -571,6 +592,10 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
       await repository.createResident({
         'propertyId': property,
         'onboardingKey': onboardingKey,
+        if (widget.lead case final lead?) ...{
+          'leadId': lead['id'],
+          'email': ?lead['email'],
+        },
         if (parentName.text.trim().isNotEmpty)
           'parentName': parentName.text.trim(),
         if (parentPhone.text.trim().isNotEmpty)
@@ -609,7 +634,14 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
       ref.invalidate(residentsProvider);
       ref.invalidate(roomsProvider);
       refreshMoney(ref);
-      showSuccess(context, 'Tenant added');
+      if (widget.lead != null) {
+        ref.invalidate(leadStatsProvider);
+        ref.invalidate(pagedListProvider);
+      }
+      showSuccess(
+        context,
+        widget.lead == null ? 'Tenant added' : 'Lead converted to tenant',
+      );
       if (context.canPop()) {
         context.pop();
       } else {
@@ -777,6 +809,33 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
+        if (widget.lead == null)
+          OutlinedButton.icon(
+            onPressed: busy
+                ? null
+                : () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => TenantQrScreen(propertyId: propertyId),
+                      ),
+                    );
+                    if (mounted) {
+                      ref.invalidate(leadStatsProvider);
+                      ref.invalidate(pagedListProvider);
+                    }
+                  },
+            icon: const Icon(Icons.qr_code_2),
+            label: const Text('Add Tenant via QR'),
+          )
+        else
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.person_add_alt),
+            title: const Text('Convert lead to tenant'),
+            subtitle: Text(
+              'Property and mobile must match the lead.${widget.lead!["email"] == null ? "" : "\n${widget.lead!["email"]}"}',
+            ),
+          ),
         _group('Contact information', Icons.person_outline_rounded, [
           AutofillGroup(
             child: Column(
@@ -848,7 +907,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
                   child: Text(property.name, overflow: TextOverflow.ellipsis),
                 ),
             ],
-            onChanged: resolvingRoom || options.isEmpty
+            onChanged: widget.lead != null || resolvingRoom || options.isEmpty
                 ? null
                 : (id) {
                     if (id != propertyId) {

@@ -1,10 +1,10 @@
 import 'package:mobile/shared/components/pg_toast.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
@@ -16,6 +16,7 @@ import '../../../shared/components/common.dart';
 import '../../../shared/models/models.dart';
 import '../money_data.dart';
 import 'money_widgets.dart';
+import 'payment_expiry.dart';
 
 String moneyDateText(DateTime date) => date.toIso8601String().substring(0, 10);
 
@@ -831,7 +832,8 @@ class _RecordMoneyPaymentState extends ConsumerState<RecordMoneyPaymentScreen> {
       if (!mounted) return;
       refreshMoney(ref);
       ScaffoldMessenger.of(context).showSnackBar(
-        pgToast(ToastKind.success,
+        pgToast(
+          ToastKind.success,
           content: Text(
             'Payment recorded · ${(result['payments'] as List).length} bill(s) updated',
           ),
@@ -1141,7 +1143,10 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          pgToast(ToastKind.success, content: Text('Reminder accepted by WhatsApp')),
+          pgToast(
+            ToastKind.success,
+            content: Text('Reminder accepted by WhatsApp'),
+          ),
         );
       }
     } catch (error) {
@@ -1150,6 +1155,8 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
       if (mounted) setState(() => busy = false);
     }
   }
+
+  DateTime? expiredDeadline;
 
   Future<void> showPaymentQr() async {
     setState(() => busy = true);
@@ -1160,9 +1167,14 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
             .post('/money/residents/${widget.residentId}/payment-qr', {}),
       );
       if (!mounted) return;
+      ref.invalidate(
+        moneyObjectProvider(
+          MoneyQuery('/money/residents/${widget.residentId}/reminder'),
+        ),
+      );
       final qr = response['qrImageUrl'] as String;
       final url = response['paymentLink'] as String;
-      final expiry = DateTime.tryParse('${response['expiresAt']}')?.toLocal();
+      final expiry = DateTime.parse(response['expiresAt'] as String).toLocal();
       await showDialog<void>(
         context: context,
         builder: (dialog) => AlertDialog(
@@ -1185,8 +1197,15 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                     ),
                   ),
                 ),
-                if (expiry != null)
-                  Text('Expires ${DateFormat.yMMMd().add_jm().format(expiry)}'),
+                PaymentExpiry(
+                  deadline: expiry,
+                  onExpired: () {
+                    if (dialog.mounted &&
+                        ModalRoute.of(dialog)?.isCurrent == true) {
+                      Navigator.pop(dialog);
+                    }
+                  },
+                ),
               ],
             ),
           ),
@@ -1198,6 +1217,10 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
             Builder(
               builder: (button) => FilledButton.icon(
                 onPressed: () async {
+                  if (!expiry.isAfter(DateTime.now())) {
+                    showError(dialog, 'Payment QR expired');
+                    return;
+                  }
                   try {
                     await SharePlus.instance.share(
                       ShareParams(
@@ -1266,7 +1289,22 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                 value: ref.watch(moneyObjectProvider(query)),
                 compact: true,
                 retry: () => ref.invalidate(moneyObjectProvider(query)),
-                builder: (data) {
+                builder: (response) {
+                  final deadline = DateTime.tryParse('${response["expiresAt"]}')
+                      ?.toLocal();
+                  final expired =
+                      reminder &&
+                      response['paymentLink'] != null &&
+                      (deadline == null ||
+                          !deadline.isAfter(DateTime.now()) ||
+                          deadline == expiredDeadline);
+                  final data = expired
+                      ? {
+                          ...response,
+                          'paymentLink': null,
+                          'message': 'Please contact the property manager for a new payment link.',
+                        }
+                      : response;
                   final r = moneyMap(data['resident']);
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1278,6 +1316,19 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                         ),
                       ),
                       if (reminder) ...[
+                        if (data['paymentLink'] != null && deadline != null)
+                          PaymentExpiry(
+                            deadline: deadline,
+                            onExpired: () {
+                              if (mounted) {
+                                setState(() => expiredDeadline = deadline);
+                              }
+                            },
+                          ),
+                        if (expired)
+                          const Text(
+                            'Payment link expired. Generate a new link to collect the current balance.',
+                          ),
                         if (widget.action == 'Remind Parent')
                           ListTile(
                             leading: const Icon(Icons.family_restroom),
@@ -1295,7 +1346,7 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                                 : '${data['message']}',
                           ),
                         ),
-                        if (data['paymentLink'] == null)
+                        if (data['paymentLink'] == null && !expired)
                           const Padding(
                             padding: EdgeInsets.all(8),
                             child: Text(
@@ -1329,7 +1380,11 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                                   },
                             icon: const Icon(Icons.add_link),
                             label: Text(
-                              busy ? 'Creating…' : 'Create Payment Link',
+                              busy
+                                  ? 'Creating…'
+                                  : expired
+                                  ? 'Regenerate Payment Link'
+                                  : 'Create Payment Link',
                             ),
                           ),
                         if (widget.action != 'Remind Parent' &&
@@ -1364,7 +1419,8 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                                       if (context.mounted) {
                                         ScaffoldMessenger.of(context)
                                             .showSnackBar(
-                                              pgToast(ToastKind.info,
+                                              pgToast(
+                                                ToastKind.info,
                                                 content: Text(
                                                   'Payment link accepted by WhatsApp',
                                                 ),

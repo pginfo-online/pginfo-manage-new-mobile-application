@@ -1,5 +1,10 @@
 import 'dart:async';
 
+import 'package:intl/intl.dart';
+
+import '../../money/money_data.dart' show moneyAmount;
+import '../../tenants/presentation/tenant_qr.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -113,7 +118,10 @@ class _TenantsState extends ConsumerState<_TenantsTab>
       ref.invalidate(roomsProvider);
       ref.invalidate(roomProvider);
       ref.invalidate(dashboardProvider);
-      showSuccess(context, archive ? 'Selected tenants archived' : 'Selected tenants moved out');
+      showSuccess(
+        context,
+        archive ? 'Selected tenants archived' : 'Selected tenants moved out',
+      );
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
@@ -470,7 +478,9 @@ class _LeadsState extends ConsumerState<_LeadsTab>
     return Scaffold(
       floatingActionButton: PgAddButton(
         label: 'Add lead',
-        onPressed: () => context.push('/action/lead'),
+        onPressed: () => context.push(
+          property == null ? '/properties/select' : '/action/lead',
+        ),
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -486,6 +496,27 @@ class _LeadsState extends ConsumerState<_LeadsTab>
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               sliver: SliverList.list(
                 children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.qr_code_2),
+                    label: const Text('Add Tenant via QR'),
+                    onPressed: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => TenantQrScreen(propertyId: property),
+                        ),
+                      );
+                      if (mounted) {
+                        ref.invalidate(leadStatsProvider);
+                        ref.invalidate(provider);
+                      }
+                    },
+                  ),
+                  if (property == null)
+                    TextButton(
+                      onPressed: () => context.push('/properties/select'),
+                      child: const Text('Select property to add a lead'),
+                    ),
+                  const SizedBox(height: 8),
                   SearchField(
                     hint: 'Search leads',
                     onChanged: (value) {
@@ -566,20 +597,7 @@ class _LeadsState extends ConsumerState<_LeadsTab>
                   itemCount: items.length,
                   itemBuilder: (context, index) {
                     final lead = items[index];
-                    return PgCard(
-                      key: ValueKey(lead['id']),
-                      padding: EdgeInsets.zero,
-                      child: ListTile(
-                        leading: const Icon(Icons.person_outline),
-                        title: Text('${lead['name']}'),
-                        subtitle: Text(
-                          '${lead['mobile']} · ${_leadStatuses[lead['status']] ?? lead['status']}',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () =>
-                            context.push('/action/lead?id=${lead['id']}'),
-                      ),
-                    );
+                    return _LeadCard(key: ValueKey(lead['id']), lead: lead);
                   },
                 ),
               ),
@@ -855,6 +873,81 @@ class _TeamState extends ConsumerState<_TeamTab>
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _LeadCard extends StatelessWidget {
+  const _LeadCard({super.key, required this.lead});
+  final Map<String, dynamic> lead;
+  @override
+  Widget build(BuildContext context) {
+    final visit = DateTime.tryParse('${lead["visitScheduledAt"]}')?.toLocal();
+    final mobile = lead['mobile'] as String;
+    final status = lead['status'];
+    final theme = Theme.of(context);
+    return PgCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${lead["name"]}',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              Chip(label: Text(_leadStatuses[status] ?? '$status')),
+            ],
+          ),
+          if (lead['source'] == 'qr_self_onboarding')
+            const Text('QR joining request'),
+          if (lead['email'] case final String email) SelectableText(email),
+          if (lead['budget'] case final num budget)
+            Text('Budget · ${moneyAmount(budget)}'),
+          if (lead['sharingPreference'] case final String preference)
+            if (preference.isNotEmpty) Text('Sharing · $preference'),
+          Text(
+            visit == null
+                ? 'No visit scheduled'
+                : 'Visit · ${DateFormat.yMMMd().add_jm().format(visit)}',
+          ),
+          if (lead['notes'] case final String notes)
+            if (notes.isNotEmpty) Text(notes),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton.icon(
+                onPressed: () async {
+                  try {
+                    if (!await launchUrl(Uri(scheme: 'tel', path: mobile)) &&
+                        context.mounted) {
+                      showError(context, 'Unable to open the dialer');
+                    }
+                  } catch (e) {
+                    if (context.mounted) showError(context, e);
+                  }
+                },
+                icon: const Icon(Icons.call_outlined),
+                label: Text(mobile),
+              ),
+              TextButton.icon(
+                onPressed: () => context.push('/action/lead?id=${lead["id"]}'),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Edit'),
+              ),
+              if (status != 'CONVERTED' && status != 'LOST')
+                FilledButton.tonalIcon(
+                  onPressed: () => context.push('/tenants/new', extra: lead),
+                  icon: const Icon(Icons.person_add_alt),
+                  label: const Text('Convert to tenant'),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
