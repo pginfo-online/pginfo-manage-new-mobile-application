@@ -23,7 +23,10 @@ version: 1.0.6+34
 flutter clean
 flutter pub get
 
-flutter build appbundle --release --dart-define=API_BASE_URL=https://api.payindia.studio/api/v1
+flutter build appbundle --release --dart-define=API_BASE_URL=https://api.pginfo.space/api/v1
+
+
+## https://api.pginfo.space/
 
 3) Find the generated file here:
 

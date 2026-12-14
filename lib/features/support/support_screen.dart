@@ -590,11 +590,6 @@ class _SupportOverview extends ConsumerWidget {
                     ),
             ),
           ),
-          const SizedBox(height: 16),
-          const _OverviewSection(
-            title: 'Need help fast?',
-            child: _SupportContacts(),
-          ),
         ],
       ),
     );
@@ -706,54 +701,6 @@ class _DemoBanner extends StatelessWidget {
       ),
     );
   }
-}
-
-class _SupportContacts extends StatelessWidget {
-  const _SupportContacts();
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      for (final (name, subtitle) in const [
-        ('Arun', 'Get help with your PgInfo account.'),
-        ('Arvind', 'Get help with day-to-day property management.'),
-        ('Krishna', 'Ask about getting started or booking a demo.'),
-      ])
-        Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const CircleAvatar(child: Icon(Icons.person_outline_rounded)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(subtitle),
-                      Text(
-                        supportPhone,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: SupportContactActions(name: name),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-    ],
-  );
 }
 
 class _TicketList extends ConsumerStatefulWidget {
