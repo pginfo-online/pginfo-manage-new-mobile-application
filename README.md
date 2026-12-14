@@ -12,6 +12,7 @@ dart run build_runner build
 adb reverse tcp:3009 tcp:3009
 flutter run --dart-define=API_BASE_URL=http://127.0.0.1:3009/api/v1
 
+
 flutter run --dart-define=API_BASE_URL=https://api.pginfo.space/api/v1
 
 
