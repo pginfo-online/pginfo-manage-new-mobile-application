@@ -82,6 +82,8 @@ flutter:
   assets:
     - assets/images/pginfo-logo.png
     - assets/images/main.png
+    - assets/images/rewind.jpg
+    - assets/images/collection.png
     - assets/images/explore-promo-banner.png
     - assets/images/explore-hero-light.jpg
     - assets/images/explore-hero-dark.jpg

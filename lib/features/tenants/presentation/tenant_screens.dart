@@ -1,3 +1,5 @@
+import 'package:mobile/shared/components/pg_toast.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -115,8 +117,11 @@ class _TenantFormState extends ConsumerState<TenantFormScreen> {
       });
       ref.invalidate(residentsProvider);
       ref.invalidate(roomsProvider);
-      ref.invalidate(dashboardProvider);
-      if (mounted) context.pop();
+      if (mounted) {
+        ref.invalidate(dashboardProvider);
+        showSuccess(context, 'Tenant added');
+        context.pop();
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -1017,7 +1022,10 @@ class _AutopayCardState extends ConsumerState<_AutopayCard> {
       );
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('WhatsApp accepted the invitation')),
+      pgToast(
+        ToastKind.success,
+        content: Text('WhatsApp accepted the invitation'),
+      ),
     );
   }
 
@@ -1234,8 +1242,16 @@ Future<void> remindTenant(
           'There is no outstanding rent to remind this tenant about.',
         _ => 'No reminder was accepted',
       };
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        pgToast(
+          whatsapp?["accepted"] == 1 || email?["accepted"] == 1
+              ? ToastKind.success
+              : result["failedCount"] == 0
+              ? ToastKind.info
+              : ToastKind.warning,
+          content: Text(message),
+        ),
+      );
     }
   } catch (error) {
     if (context.mounted) showError(context, error);
@@ -1568,7 +1584,10 @@ class _PassbookEntryState extends ConsumerState<_PassbookEntry> {
           'reason': note,
         });
       }
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        showSuccess(context, widget.dues == null ? 'Tenant notes saved' : 'Discount applied');
+        Navigator.pop(context, true);
+      }
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {

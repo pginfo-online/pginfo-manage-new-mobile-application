@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -531,7 +532,7 @@ class _PropertyFormState extends ConsumerState<PropertyFormScreen> {
         if (!mounted) return;
         context.go('/home');
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Property added. Select it from Home.')),
+          pgToast(ToastKind.success, content: Text('Property added. Select it from Home.')),
         );
         return;
       }
@@ -938,7 +939,11 @@ class _RoomFormState extends ConsumerState<RoomFormScreen> {
           'description': description.text.trim(),
       });
       ref.invalidate(roomsProvider);
-      if (mounted) context.pop();
+      if (mounted) {
+        ref.invalidate(dashboardProvider);
+        showSuccess(context, 'Room added');
+        context.pop();
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {

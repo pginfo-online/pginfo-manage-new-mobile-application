@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -42,7 +43,7 @@ class _HotelDetailScreenState extends ConsumerState<HotelDetailScreen> {
     } catch (_) {}
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(errorMessage)),
+        pgToast(ToastKind.error, content: Text(errorMessage)),
       );
     }
   }

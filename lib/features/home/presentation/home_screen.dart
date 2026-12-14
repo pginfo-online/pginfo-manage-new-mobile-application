@@ -20,6 +20,8 @@ class HomeScreen extends ConsumerWidget {
 
   Future<void> _refresh(WidgetRef ref) async {
     try {
+      ref.invalidate(homeReportProvider);
+      ref.invalidate(dashboardPropertiesProvider);
       ref.invalidate(dashboardProvider);
       await ref.read(dashboardProvider.future);
     } catch (_) {
@@ -49,15 +51,18 @@ class HomeScreen extends ConsumerWidget {
               child: ListView(
                 key: const PageStorageKey('home-scroll'),
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                padding: const EdgeInsets.symmetric(vertical: 16),
                 children: const [
                   _HomeSection(child: HomeOverview()),
                   SizedBox(height: 20),
                   _HomeSection(child: HomeSmartTools()),
                   SizedBox(height: 20),
-                  _HomeSection(child: HomePlatformServices()),
-                  SizedBox(height: 16),
-                  _HomeSection(child: HomePropertyAction()),
+                  _HomeSection(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: HomeDetails(),
+                    ),
+                  ),
                 ],
               ),
             ),

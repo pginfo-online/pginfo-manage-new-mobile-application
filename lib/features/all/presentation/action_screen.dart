@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -491,7 +492,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
           if (mounted) {
             ScaffoldMessenger.of(
               context,
-            ).showSnackBar(const SnackBar(content: Text('Bank details saved')));
+            ).showSnackBar(pgToast(ToastKind.success, content: Text('Bank details saved')));
             if (widget.onSaved != null) {
               widget.onSaved!();
             } else {
@@ -559,6 +560,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
             'notes': field('notes').text.trim(),
           });
           ref.invalidate(residentsProvider);
+          ref.invalidate(dashboardProvider);
           ref.invalidate(residentProvider(id));
           ref.invalidate(pagedListProvider);
           break;
@@ -567,7 +569,7 @@ class _ActionState extends ConsumerState<ActionScreen> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Saved successfully')));
+            .showSnackBar(pgToast(ToastKind.success, content: Text(widget.name == 'edit-tenant' ? 'Tenant updated' : 'Saved successfully')));
         if (widget.onSaved != null) {
           widget.onSaved!();
         } else {
@@ -1187,7 +1189,7 @@ class _ReminderScreenState extends ConsumerState<_ReminderScreen> {
                                   as Map;
                           if (!mounted) return;
                           ScaffoldMessenger.of(this.context).showSnackBar(
-                            SnackBar(
+                            pgToast(ToastKind.info,
                               content: Text(
                                 'WhatsApp: ${(result['whatsapp'] as Map?)?['accepted'] ?? 0} accepted. '
                                 'Email: ${(result['email'] as Map?)?['accepted'] ?? 0} accepted. '
@@ -1495,7 +1497,7 @@ class _ReceiptScreen extends ConsumerWidget {
                   );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Receipt details copied')),
+                      pgToast(ToastKind.success, content: Text('Receipt details copied')),
                     );
                   }
                 } catch (error) {
@@ -1560,7 +1562,7 @@ class _ReportScreen extends ConsumerWidget {
                       await Clipboard.setData(ClipboardData(text: report));
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('CSV copied')),
+                          pgToast(ToastKind.success, content: Text('CSV copied')),
                         );
                       }
                     },

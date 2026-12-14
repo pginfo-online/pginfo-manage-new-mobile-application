@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -90,7 +91,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen>
       duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : null,
     );
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Ticket PG-$number submitted.')));
+        .showSnackBar(pgToast(ToastKind.success, content: Text('Ticket PG-$number submitted.')));
   }
 
   Future<void> _demo() async {
@@ -102,7 +103,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen>
     if (!mounted || booked != true) return;
     ref.invalidate(supportNotificationsProvider);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      pgToast(ToastKind.success,
         content: Text(
           'Demo requested. Check Support updates for confirmation.',
         ),

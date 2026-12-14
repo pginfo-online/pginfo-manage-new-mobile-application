@@ -113,6 +113,7 @@ class _TenantsState extends ConsumerState<_TenantsTab>
       ref.invalidate(roomsProvider);
       ref.invalidate(roomProvider);
       ref.invalidate(dashboardProvider);
+      showSuccess(context, archive ? 'Selected tenants archived' : 'Selected tenants moved out');
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {

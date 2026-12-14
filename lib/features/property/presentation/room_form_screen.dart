@@ -249,7 +249,11 @@ class _RedesignedRoomFormState extends ConsumerState<RedesignedRoomFormScreen> {
         );
       }
       container.invalidate(propertiesProvider);
-      if (mounted) _close();
+      container.invalidate(dashboardProvider);
+      if (mounted) {
+        showSuccess(context, widget.id == null ? 'Room added' : 'Room updated');
+        _close();
+      }
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {

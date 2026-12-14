@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -187,7 +188,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
     if (_uploadingPhotos || _busy) return;
     if (_photos.length >= 20) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Maximum 20 photos allowed per listing')),
+        pgToast(ToastKind.warning, content: Text('Maximum 20 photos allowed per listing')),
       );
       return;
     }
@@ -239,7 +240,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
     } on PlatformException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          pgToast(ToastKind.error,
             content: Text(
               e.message ?? 'Could not access photos. Check app permissions.',
             ),
@@ -250,7 +251,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not select photos. Try again.')),
+          pgToast(ToastKind.error, content: Text('Could not select photos. Try again.')),
         );
       }
       return;
@@ -259,7 +260,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
     if (picked.isEmpty || !mounted) return;
     if (_photos.length + picked.length > 20) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Maximum 20 photos allowed per listing')),
+        pgToast(ToastKind.warning, content: Text('Maximum 20 photos allowed per listing')),
       );
       return;
     }
@@ -301,7 +302,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
         setState(() => _uploadingPhotos = false);
         if (failed > 0) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
+            pgToast(ToastKind.error,
               content: Text(
                 lastError ??
                     '$failed photo${failed == 1 ? '' : 's'} failed to upload. Please retry.',
@@ -330,7 +331,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
       if (!serviceEnabled) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            pgToast(ToastKind.warning,
               content: Text('Please turn on GPS / Location Services first'),
             ),
           );
@@ -345,7 +346,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
           perm == LocationPermission.deniedForever) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Location permission denied')),
+            pgToast(ToastKind.error, content: Text('Location permission denied')),
           );
         }
         return;
@@ -362,7 +363,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
         _lng = pos.longitude;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        pgToast(ToastKind.success,
           content: Text(
             'Pinned GPS: ${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)}',
           ),
@@ -371,7 +372,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          pgToast(ToastKind.error,
             content: Text('Could not fetch GPS. Address will be geocoded.'),
           ),
         );
@@ -426,7 +427,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e is ApiFailure ? e.message : 'Failed')),
+          pgToast(ToastKind.error, content: Text(e is ApiFailure ? e.message : 'Failed')),
         );
       }
     }
@@ -625,7 +626,7 @@ class _ListingCreateScreenState extends ConsumerState<ListingCreateScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          pgToast(ToastKind.success,
             content: Text('Listing submitted for moderation review!'),
           ),
         );

@@ -69,6 +69,32 @@ class _PropertyRepository extends PgRepository {
 }
 
 void main() {
+  testWidgets('room archive shows confirmation only after delete succeeds', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          repositoryProvider.overrideWith((ref) => _PropertyRepository()),
+          selectedPropertyProvider.overrideWith(_SelectedProperty.new),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: RoomDashboardCard(room: _PropertyRepository().sample),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Room actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete Room'));
+    await tester.pumpAndSettle();
+    expect(find.text('Room archived'), findsNothing);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Room archived'), findsOneWidget);
+  });
   testWidgets('property dashboard renders room data and bed details', (
     tester,
   ) async {

@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -125,7 +126,7 @@ class _ExploreSearchScreenState extends ConsumerState<ExploreSearchScreen> {
       if (!serviceEnabled) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            pgToast(ToastKind.warning,
               content: Text('Please turn on GPS / Location Services first'),
             ),
           );
@@ -141,7 +142,7 @@ class _ExploreSearchScreenState extends ConsumerState<ExploreSearchScreen> {
           permission == LocationPermission.deniedForever) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            pgToast(ToastKind.warning,
               content: Text('Location permission is needed for nearby search'),
             ),
           );
@@ -184,7 +185,7 @@ class _ExploreSearchScreenState extends ConsumerState<ExploreSearchScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          pgToast(ToastKind.error,
             content: Text('Could not fetch your GPS location. Try searching by city.'),
           ),
         );

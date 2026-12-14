@@ -893,3 +893,51 @@ final tenantLedgerProvider = FutureProvider.autoDispose
       ]);
       return {'dues': result[0], 'payments': result[1]};
     });
+
+enum HomeReport { overview, today, month, lastMonth, year, lastYear, portfolio }
+
+final homeReportProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, HomeReport>((ref, report) async {
+      ref.watch(sessionProvider.select((s) => s.value?.scope));
+      final id = report == HomeReport.portfolio
+          ? null
+          : ref.watch(selectedPropertyProvider);
+      final token = CancelToken();
+      ref.onDispose(token.cancel);
+      // Follow the existing invalidation path used after payment and tenant edits.
+      ref.watch(dashboardProvider.future);
+      final overview =
+          report == HomeReport.overview || report == HomeReport.portfolio;
+      final data = Map<String, dynamic>.from(
+        await ref
+                .watch(apiClientProvider)
+                .get(
+                  overview ? '/dashboard/overview' : '/dashboard/period',
+                  query: {
+                    'propertyId': ?id,
+                    if (!overview) 'range': report.name,
+                  },
+                  cancelToken: token,
+                )
+            as Map,
+      );
+      if (overview) {
+        if (data['pendingTasks'] is! Map ||
+            data['occupancyBreakdown'] is! Map ||
+            data['occupancyBreakdown']['beds'] is! Map ||
+            data['occupancyBreakdown']['units'] is! Map) {
+          throw const FormatException('Overview unavailable');
+        }
+      } else if (data['from'] is! String ||
+          ![
+            'collected',
+            'rent',
+            'dues',
+            'expenses',
+            'deposits',
+            if (report == HomeReport.lastMonth) ...['rooms', 'beds', 'tenants'],
+          ].every((key) => data[key] is num)) {
+        throw const FormatException('Financial report unavailable');
+      }
+      return data;
+    });

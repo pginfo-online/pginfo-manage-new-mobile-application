@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -52,7 +53,7 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
       message = 'Could not fetch owner contact. Please try again.';
     }
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(pgToast(ToastKind.info, content: Text(message)));
     }
   }
 
@@ -113,7 +114,7 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          pgToast(ToastKind.success,
             content: Text(enquiry ? 'Enquiry sent to owner' : 'Saved to wishlist'),
           ),
         );
@@ -121,7 +122,7 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          pgToast(ToastKind.error,
             content: Text(e is ApiFailure ? e.message : 'Please try again'),
           ),
         );
@@ -411,7 +412,7 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
                                   ) &&
                                   context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
+                                  pgToast(ToastKind.error,
                                     content: Text('Could not open Google Maps'),
                                   ),
                                 );
@@ -419,7 +420,7 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
                             } catch (_) {
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
+                                  pgToast(ToastKind.error,
                                     content: Text('Could not open Google Maps'),
                                   ),
                                 );

@@ -101,6 +101,24 @@ Future<void> _openHome(
 }
 
 void main() {
+  testWidgets('system back leaves tabs before prompting to exit Explore', (
+    tester,
+  ) async {
+    await _openHome(tester);
+    await tester.tap(find.text('All').last);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(_overview, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Exit PgInfo?'), findsOneWidget);
+    await tester.tap(find.text('Stay'));
+    await tester.pumpAndSettle();
+    expect(find.text('Exit PgInfo?'), findsNothing);
+  });
   testWidgets('All uses the main tab header colors in both themes', (
     tester,
   ) async {
@@ -192,7 +210,11 @@ void main() {
       expect(_search, findsOneWidget);
       expect(find.text('Complaints'), findsOneWidget);
 
-      await tester.ensureVisible(_services);
+      await tester.scrollUntilVisible(
+        _services,
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       final pages = tester.widget<PageView>(_services).controller!;
       await tester.drag(_services, const Offset(-222, 0));
@@ -228,6 +250,8 @@ void main() {
     initial.completeError(StateError('Offline'));
     await tester.pumpAndSettle();
     expect(find.text('Retry collection total'), findsOneWidget);
+    await tester.ensureVisible(find.text('Retry collection total'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Retry collection total'));
     await tester.pumpAndSettle();
     expect(find.text('Total unavailable'), findsOneWidget);

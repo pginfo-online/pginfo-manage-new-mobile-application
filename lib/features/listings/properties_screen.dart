@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -842,13 +843,13 @@ class _MapListOverlay extends StatelessWidget {
       if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
           context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open Google Maps')),
+          pgToast(ToastKind.error, content: Text('Could not open Google Maps')),
         );
       }
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open Google Maps')),
+          pgToast(ToastKind.error, content: Text('Could not open Google Maps')),
         );
       }
     }

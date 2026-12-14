@@ -609,6 +609,7 @@ class _AddTenantState extends ConsumerState<AddTenantScreen>
       ref.invalidate(residentsProvider);
       ref.invalidate(roomsProvider);
       refreshMoney(ref);
+      showSuccess(context, 'Tenant added');
       if (context.canPop()) {
         context.pop();
       } else {

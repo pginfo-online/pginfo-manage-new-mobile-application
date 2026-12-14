@@ -7,165 +7,147 @@ import 'package:go_router/go_router.dart';
 import '../../../app/di/providers.dart';
 import '../../../core/design_system/theme.dart';
 
-typedef _HomeTool = ({
-  String title,
-  String path,
-  IconData icon,
-  Color tint,
-  Color ink,
-});
-
-const _tools = <_HomeTool>[
-  (
-    title: 'Add tenant',
-    path: '/tenants/new',
-    icon: Icons.person_add_alt_rounded,
-    tint: Color(0xffedeaff),
-    ink: Color(0xff5141a5),
-  ),
-  (
-    title: 'Collect payment',
-    path: '/action/collect',
-    icon: Icons.payments_outlined,
-    tint: Color(0xffe2f4ed),
-    ink: Color(0xff19654c),
-  ),
-  (
-    title: 'Add due',
-    path: '/action/due',
-    icon: Icons.note_add_outlined,
-    tint: Color(0xfffff2da),
-    ink: Color(0xff865003),
-  ),
-  (
-    title: 'Add expense',
-    path: '/action/expense',
-    icon: Icons.receipt_long_outlined,
-    tint: Color(0xffe1f0ff),
-    ink: Color(0xff285e9f),
-  ),
-  (
-    title: 'Announcements',
-    path: '/action/announcements',
-    icon: Icons.campaign_outlined,
-    tint: Color(0xfffce8ee),
-    ink: Color(0xff953e60),
-  ),
-  (
-    title: 'Complaints',
-    path: '/action/complaints',
-    icon: Icons.support_agent_rounded,
-    tint: Color(0xffe6ebff),
-    ink: Color(0xff3954a0),
-  ),
-];
-
 bool _needsStackedCards(BuildContext context, double width) =>
     width < 280 || MediaQuery.textScalerOf(context).scale(14) > 22;
 
-class HomeSmartTools extends StatelessWidget {
-  const HomeSmartTools({super.key});
-
+class HomeViewAll extends StatelessWidget {
+  const HomeViewAll(this.onPressed, {super.key});
+  final VoidCallback onPressed;
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final stacked = _needsStackedCards(context, constraints.maxWidth);
-      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Expanded(child: _SectionTitle('Smart tools')),
-              TextButton(
-                onPressed: () => context.go('/all'),
-                child: const Text('View all'),
-              ),
-            ],
-          ),
-          if (stacked)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
-              children: [
-                for (final tool in _tools)
-                  _ToolTile(tool: tool, horizontal: true),
-              ],
-            )
-          else
-            SizedBox(
-              height: 98 + 24 * scale,
-              child: ListView.separated(
-                key: const PageStorageKey('home-tools'),
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(right: 2),
-                itemCount: _tools.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, index) => SizedBox(
-                  width: (104 + 25 * (scale - 1)).clamp(96.0, 155.0),
-                  child: _ToolTile(tool: _tools[index]),
-                ),
-              ),
-            ),
-        ],
-      );
-    },
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onPressed,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('View All'),
+        const SizedBox(width: 5),
+        CircleAvatar(
+          radius: 9,
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+          child: const Icon(Icons.chevron_right, size: 16),
+        ),
+      ],
+    ),
   );
 }
 
-class _ToolTile extends StatelessWidget {
-  const _ToolTile({required this.tool, this.horizontal = false});
-  final _HomeTool tool;
-  final bool horizontal;
+class HomeSmartTools extends StatefulWidget {
+  const HomeSmartTools({super.key});
+  @override
+  State<HomeSmartTools> createState() => _ToolsState();
+}
 
+class _ToolsState extends State<HomeSmartTools> {
+  static const tools = [
+    ('Add tenant', '/tenants/new', Icons.person_add_alt_outlined),
+    ('Add Complaint', '/action/complaint-new', Icons.contact_support_outlined),
+    ('Collect Payment', '/action/collect', Icons.payments_outlined),
+    ('Send Update', '/action/announcements', Icons.send_outlined),
+    ('Add due', '/action/due', Icons.note_add_outlined),
+    ('Complaints', '/action/complaints', Icons.support_agent_outlined),
+    ('Add expense', '/action/expense', Icons.receipt_long_outlined),
+  ];
+  bool second = false;
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final ink = dark ? tool.tint : tool.ink;
-    final icon = Container(
-      width: 42,
-      height: 42,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: dark ? .10 : .6),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Icon(tool.icon, color: ink, size: 25),
-    );
-    final title = Text(
-      tool.title,
-      maxLines: horizontal ? null : 3,
-      overflow: horizontal ? null : TextOverflow.ellipsis,
-      style: theme.textTheme.labelLarge?.copyWith(
-        height: 1.18,
-        fontWeight: FontWeight.w700,
-        color: ink,
-      ),
-    );
-    return Material(
-      color: dark ? tool.tint.withValues(alpha: .16) : tool.tint,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => context.push(tool.path),
-        child: Padding(
-          padding: const EdgeInsets.all(11),
-          child: horizontal
-              ? Row(
-                  children: [
-                    icon,
-                    const SizedBox(width: 12),
-                    Expanded(child: title),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: title),
-                    const SizedBox(height: 5),
-                    Center(child: icon),
-                  ],
-                ),
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 6),
+              child: Row(
+                children: [
+                  const Expanded(child: _SectionTitle('Quick Actions')),
+                  HomeViewAll(() => context.go('/all')),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            LayoutBuilder(
+              builder: (context, box) {
+                final width = (box.maxWidth / 3.72).clamp(
+                  MediaQuery.textScalerOf(context).scale(90),
+                  double.infinity,
+                );
+                return NotificationListener<ScrollNotification>(
+                  onNotification: (n) {
+                    final value =
+                        n.metrics.pixels > n.metrics.maxScrollExtent / 2;
+                    if (value != second) setState(() => second = value);
+                    return false;
+                  },
+                  child: SingleChildScrollView(
+                    key: const PageStorageKey('home-tools'),
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final (name, path, icon) in tools)
+                          SizedBox(
+                            width: width,
+                            child: InkWell(
+                              onTap: () => context.push(path),
+                              child: Column(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 26,
+                                    backgroundColor: colors.primary.withValues(
+                                      alpha: .1,
+                                    ),
+                                    child: Icon(
+                                      icon,
+                                      color: colors.primary,
+                                      size: 23,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    child: Text(
+                                      name,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelMedium
+                                          ?.copyWith(
+                                            fontSize: 13,
+                                            height: 1.25,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 15),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (final active in [!second, second])
+                  Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: CircleAvatar(
+                      radius: active ? 4.5 : 3.5,
+                      backgroundColor: active
+                          ? colors.onSurface
+                          : colors.outlineVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );

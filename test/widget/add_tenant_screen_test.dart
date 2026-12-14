@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,8 @@ class _SelectedProperty extends SelectedProperty {
 }
 
 class _TenantRepository extends PgRepository {
+  @override
+  Future<void> createResident(Map<String, dynamic> body) async {}
   _TenantRepository() : super(ApiClient(const FlutterSecureStorage()));
   @override
   Future<List<Property>> properties() async => [
@@ -41,6 +44,63 @@ class _TenantRepository extends PgRepository {
 }
 
 void main() {
+  testWidgets('successful creation shows Tenant added on the previous screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: TextButton(
+              onPressed: () => context.push('/new'),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+        GoRoute(path: '/new', builder: (_, _) => const AddTenantScreen()),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          repositoryProvider.overrideWith((ref) => _TenantRepository()),
+          selectedPropertyProvider.overrideWith(_SelectedProperty.new),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'First name'),
+      'Asha',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Mobile number'),
+      '9876543210',
+    );
+    for (final text in [
+      'Room / Bed',
+      'Room 101',
+      'Bed A',
+      'Payment\nDetails',
+    ]) {
+      await tester.ensureVisible(find.text(text));
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.widgetWithText(FilledButton, 'Add Tenant'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tenant added'), findsOneWidget);
+    expect(find.text('Open'), findsOneWidget);
+  });
   testWidgets('changing property on the form preserves the People filter', (
     tester,
   ) async {

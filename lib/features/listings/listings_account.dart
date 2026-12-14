@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -90,7 +91,7 @@ class _LinkListingsScreenState extends ConsumerState<LinkListingsScreen> {
       setState(() => _otpSent = true);
       _startCooldown((res['resendAfterSeconds'] as num?)?.toInt() ?? 30);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        pgToast(ToastKind.success,
           content: Text(
             'Verification code sent to ${res['maskedMobile'] ?? mobile}',
           ),
@@ -127,7 +128,7 @@ class _LinkListingsScreenState extends ConsumerState<LinkListingsScreen> {
       ref.invalidate(listingsAccountStatusProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Listings account linked via mobile')),
+          pgToast(ToastKind.success, content: Text('Listings account linked via mobile')),
         );
         context.pop(true);
       }
@@ -439,7 +440,7 @@ class _WishlistScreenState extends ConsumerState<WishlistScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not remove saved listing')),
+          pgToast(ToastKind.error, content: Text('Could not remove saved listing')),
         );
       }
     }

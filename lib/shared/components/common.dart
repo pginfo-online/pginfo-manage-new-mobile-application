@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -354,6 +355,11 @@ String? mobileValidator(String? value) =>
     RegExp(r'^[6-9][0-9]{9}$').hasMatch(value ?? '')
     ? null
     : 'Enter a valid 10-digit mobile number';
-void showError(BuildContext context, Object error) =>
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(error.toString())));
+void showError(BuildContext context, Object error) => ScaffoldMessenger.of(
+  context,
+).showSnackBar(pgToast(ToastKind.error, content: Text(error.toString())));
+
+void showSuccess(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+      .showSnackBar(pgToast(ToastKind.success, content: Text(message)));
+}

@@ -1,3 +1,4 @@
+import 'package:mobile/shared/components/pg_toast.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -830,7 +831,7 @@ class _RecordMoneyPaymentState extends ConsumerState<RecordMoneyPaymentScreen> {
       if (!mounted) return;
       refreshMoney(ref);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        pgToast(ToastKind.success,
           content: Text(
             'Payment recorded · ${(result['payments'] as List).length} bill(s) updated',
           ),
@@ -1140,7 +1141,7 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Reminder accepted by WhatsApp')),
+          pgToast(ToastKind.success, content: Text('Reminder accepted by WhatsApp')),
         );
       }
     } catch (error) {
@@ -1363,7 +1364,7 @@ class _MoneyActionState extends ConsumerState<MoneyActionSheet> {
                                       if (context.mounted) {
                                         ScaffoldMessenger.of(context)
                                             .showSnackBar(
-                                              const SnackBar(
+                                              pgToast(ToastKind.info,
                                                 content: Text(
                                                   'Payment link accepted by WhatsApp',
                                                 ),

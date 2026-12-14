@@ -466,6 +466,12 @@ class _RoomDashboardCardState extends ConsumerState<RoomDashboardCard> {
       }
       container.invalidate(roomsProvider);
       container.invalidate(roomProvider(room.id));
+      container.invalidate(dashboardProvider);
+      if (mounted) {
+        showSuccess(context, delete ? 'Room archived' : disabled != null
+          ? (disabled ? 'Room disabled for rent' : 'Room enabled for rent')
+          : (published == true ? 'Room published' : 'Room unpublished'));
+      }
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {

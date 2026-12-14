@@ -45,6 +45,13 @@ class _TenantQuickActionsState extends ConsumerState<TenantQuickActions> {
       MaterialPageRoute(builder: (_) => _TenantActionScreen(person, action)),
     );
     if (changed == true && mounted) {
+      showSuccess(context, switch(action){
+        TenantAction.delete => 'Tenant archived',
+        TenantAction.room => 'Tenant room changed',
+        TenantAction.property => 'Tenant property changed',
+        TenantAction.notice => 'Notice recorded',
+        TenantAction.parent => 'Tenant updated',
+      });
       ref.invalidate(residentProvider(person.id));
       ref.invalidate(pagedListProvider);
       ref.invalidate(roomsProvider);
